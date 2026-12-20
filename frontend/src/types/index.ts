@@ -21,7 +21,6 @@ export interface UserProfile {
 export interface User {
   id: string;
   username: string;
-  email: string;
   name?: string | null;
   avatarUrl?: string | null;
   bio?: string | null;
@@ -45,7 +44,6 @@ export interface Problem {
   category: string;
   description: string;
   starterCode: string;
-  testCases: string;
   timeLimitMs: number;
   memoryLimitMb: number;
   acceptanceRate: number;

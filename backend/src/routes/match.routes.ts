@@ -52,12 +52,10 @@ router.get('/:code', async (req: Request, res: Response, next: NextFunction) => 
         player2: {
           select: { id: true, username: true, name: true, avatarUrl: true, arenaRating: true, ratingTier: true },
         },
-        problem: true,
-        submissions: {
-          include: {
-            user: { select: { id: true, username: true, avatarUrl: true } },
-          },
-          orderBy: { submittedAt: 'desc' },
+        problem: {
+          select: { id: true, title: true, slug: true, difficulty: true, category: true,
+            description: true, starterCode: true, timeLimitMs: true, memoryLimitMb: true,
+            acceptanceRate: true, createdAt: true },
         },
       },
     });

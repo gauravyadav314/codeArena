@@ -917,7 +917,7 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
               <div className="v-stat-box">
                 <span className="v-label">Tests Passed</span>
                 <span className="v-val">
-                  {verdict?.passedCount ?? selectedMatch.problem.testCases ? '100%' : 'All'}
+                  {verdict ? `${verdict.passedCount} / ${verdict.totalCount}` : '—'}
                 </span>
               </div>
               <div className="v-stat-box">
