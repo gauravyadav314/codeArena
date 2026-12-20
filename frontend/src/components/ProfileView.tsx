@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Trophy,
   Flame,
@@ -13,65 +13,75 @@ import {
 import type { User, Submission } from '../types';
 import { api } from '../services/api';
 
+const RATING_TIER_THRESHOLDS = [
+  { name: 'Apprentice', rating: 1200 },
+  { name: 'Specialist', rating: 1400 },
+  { name: 'Expert', rating: 1600 },
+  { name: 'Master', rating: 1900 },
+  { name: 'Grandmaster', rating: 2100 },
+];
+
 interface ProfileViewProps {
   currentUser: User | null;
   onProfileUpdated: () => void;
+  onRequestAuth: () => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
   onProfileUpdated,
+  onRequestAuth,
 }) => {
   const [profileUser, setProfileUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
   const [showSyncModal, setShowSyncModal] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
 
   // Form states for sync
   const [lcUsername, setLcUsername] = useState<string>('');
-  const [lcRating, setLcRating] = useState<number>(2240);
-  const [lcSolved, setLcSolved] = useState<number>(742);
+  const [lcRating, setLcRating] = useState<number>(0);
+  const [lcSolved, setLcSolved] = useState<number>(0);
   const [cfHandle, setCfHandle] = useState<string>('');
-  const [cfRating, setCfRating] = useState<number>(1980);
+  const [cfRating, setCfRating] = useState<number>(0);
   const [ccHandle, setCcHandle] = useState<string>('');
-  const [ccRating, setCcRating] = useState<number>(2120);
+  const [ccRating, setCcRating] = useState<number>(0);
 
-  const fetchFullProfile = async () => {
+  const populateProfileForm = useCallback((user: User) => {
+    setProfileUser(user);
+    const p = user.profile;
+    setLcUsername(p?.leetcodeUsername || '');
+    setLcRating(p?.leetcodeRating ?? 0);
+    setLcSolved(p?.leetcodeSolved ?? 0);
+    setCfHandle(p?.codeforcesHandle || '');
+    setCfRating(p?.codeforcesRating ?? 0);
+    setCcHandle(p?.codechefHandle || '');
+    setCcRating(p?.codechefRating ?? 0);
+  }, []);
+
+  const fetchFullProfile = useCallback(async () => {
     if (!currentUser) return;
-    setLoading(true);
     try {
       const res = await api.getUser(currentUser.username);
-      if (res.success) {
-        setProfileUser(res.data);
-        const p = res.data.profile;
-        if (p) {
-          setLcUsername(p.leetcodeUsername || '');
-          setLcRating(p.leetcodeRating || 1800);
-          setLcSolved(p.leetcodeSolved || 250);
-          setCfHandle(p.codeforcesHandle || '');
-          setCfRating(p.codeforcesRating || 1600);
-          setCcHandle(p.codechefHandle || '');
-          setCcRating(p.codechefRating || 1700);
-        }
-      }
+      populateProfileForm(res.success ? res.data : currentUser);
     } catch (err) {
       console.error('Failed to load profile:', err);
-    } finally {
-      setLoading(false);
+      populateProfileForm(currentUser);
     }
-  };
+  }, [currentUser, populateProfileForm]);
 
   useEffect(() => {
-    fetchFullProfile();
-  }, [currentUser]);
+    void fetchFullProfile();
+  }, [fetchFullProfile]);
 
   const handleSyncSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profileUser) return;
+    if (!currentUser) {
+      onRequestAuth();
+      return;
+    }
+    if (!profileUser || profileUser.id !== currentUser.id) return;
     setSyncing(true);
     try {
       const res = await api.syncProfile({
-        username: profileUser.username,
         leetcodeUsername: lcUsername,
         leetcodeRating: Number(lcRating),
         leetcodeSolved: Number(lcSolved),
@@ -87,29 +97,40 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         onProfileUpdated();
       }
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Sync failed');
+      alert(err instanceof Error ? err.message : 'Platform rating update failed');
     } finally {
       setSyncing(false);
     }
   };
 
-  if (loading && !profileUser) {
+  if (!currentUser) {
     return (
-      <div className="profile-loading-state">
-        <div className="loading-spinner" />
-        <span>Synthesizing competitive programming metrics...</span>
+      <div className="empty-state">
+        <p>Sign in to view your rating profile and update your platform stats.</p>
+        <button className="btn-sync-platforms" onClick={onRequestAuth}>Sign in</button>
       </div>
     );
   }
 
-  const u = profileUser || currentUser;
-  if (!u) {
-    return <div className="empty-state">No user profile selected.</div>;
-  }
+  const profileReady = profileUser?.id === currentUser.id;
+  const u = profileReady ? profileUser : currentUser;
 
   const p = u.profile;
   const totalMatches = u.wins + u.losses + u.draws;
   const winRate = totalMatches > 0 ? Math.round((u.wins / totalMatches) * 100) : 0;
+  const solvedTotal = p?.leetcodeSolved ?? 0;
+  const solvedShare = (count: number) => solvedTotal > 0
+    ? Math.min(100, Math.round((count / solvedTotal) * 100))
+    : 0;
+  let currentTierFloor = 0;
+  for (const tier of RATING_TIER_THRESHOLDS) {
+    if (u.arenaRating < tier.rating) break;
+    currentTierFloor = tier.rating;
+  }
+  const nextTier = RATING_TIER_THRESHOLDS.find((tier) => u.arenaRating < tier.rating);
+  const tierProgress = nextTier
+    ? Math.min(100, Math.max(0, Math.round(((u.arenaRating - currentTierFloor) / (nextTier.rating - currentTierFloor)) * 100)))
+    : 100;
 
   return (
     <div className="profile-page-container">
@@ -131,7 +152,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {u.ratingTier}
             </span>
           </div>
-          <span className="profile-handle">@{u.username} • Joined 2026</span>
+          <span className="profile-handle">
+            @{u.username} • Joined {new Date(u.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
+          </span>
           <p className="profile-bio">
             {u.bio || 'Full-Stack Developer & Algorithmic Duelist on CodeArena.'}
           </p>
@@ -153,9 +176,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         <div className="profile-hero-action">
-          <button className="btn-sync-platforms" onClick={() => setShowSyncModal(true)}>
+          <button
+            className="btn-sync-platforms"
+            onClick={() => profileReady && setShowSyncModal(true)}
+            disabled={!profileReady}
+          >
             <RefreshCw size={16} />
-            <span>Sync Platform Ratings</span>
+            <span>{profileReady ? 'Edit Platform Ratings' : 'Loading profile…'}</span>
           </button>
         </div>
       </div>
@@ -187,30 +214,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="bar-item">
                 <div className="bar-labels">
                   <span className="easy-lbl">Easy</span>
-                  <span>{p?.leetcodeEasy || 280}</span>
+                  <span>{p?.leetcodeEasy ?? 0}</span>
                 </div>
                 <div className="progress-bg">
-                  <div className="progress-fill easy" style={{ width: '65%' }} />
+                  <div className="progress-fill easy" style={{ width: `${solvedShare(p?.leetcodeEasy ?? 0)}%` }} />
                 </div>
               </div>
 
               <div className="bar-item">
                 <div className="bar-labels">
                   <span className="med-lbl">Medium</span>
-                  <span>{p?.leetcodeMedium || 372}</span>
+                  <span>{p?.leetcodeMedium ?? 0}</span>
                 </div>
                 <div className="progress-bg">
-                  <div className="progress-fill medium" style={{ width: '75%' }} />
+                  <div className="progress-fill medium" style={{ width: `${solvedShare(p?.leetcodeMedium ?? 0)}%` }} />
                 </div>
               </div>
 
               <div className="bar-item">
                 <div className="bar-labels">
                   <span className="hard-lbl">Hard</span>
-                  <span>{p?.leetcodeHard || 90}</span>
+                  <span>{p?.leetcodeHard ?? 0}</span>
                 </div>
                 <div className="progress-bg">
-                  <div className="progress-fill hard" style={{ width: '40%' }} />
+                  <div className="progress-fill hard" style={{ width: `${solvedShare(p?.leetcodeHard ?? 0)}%` }} />
                 </div>
               </div>
             </div>
@@ -235,15 +262,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="cf-stats-box">
             <div className="cf-stat-row">
               <span className="cf-stat-name">Official Rank</span>
-              <span className="cf-stat-val">{p?.codeforcesRank || 'Candidate Master'}</span>
+              <span className="cf-stat-val">{p?.codeforcesRank || 'Unranked'}</span>
             </div>
             <div className="cf-stat-row">
               <span className="cf-stat-name">Peak Rating</span>
               <span className="cf-stat-val">{p?.codeforcesMaxRating || p?.codeforcesRating || 0}</span>
             </div>
             <div className="cf-stat-row">
-              <span className="cf-stat-name">Verification</span>
-              <span className="cf-stat-val text-emerald">Verified API</span>
+              <span className="cf-stat-name">Data source</span>
+              <span className="cf-stat-val">{p?.codeforcesHandle ? 'User-entered' : 'No profile data'}</span>
             </div>
           </div>
         </div>
@@ -266,15 +293,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="cf-stats-box">
             <div className="cf-stat-row">
               <span className="cf-stat-name">Stars Tier</span>
-              <span className="cf-stat-val text-amber font-bold">{p?.codechefStars || '5★'}</span>
+              <span className="cf-stat-val text-amber font-bold">{p?.codechefStars || 'Unrated'}</span>
             </div>
             <div className="cf-stat-row">
-              <span className="cf-stat-name">League Status</span>
-              <span className="cf-stat-val">Division 1 Active</span>
+              <span className="cf-stat-name">Handle status</span>
+              <span className="cf-stat-val">{p?.codechefHandle ? 'Added' : 'Not added'}</span>
             </div>
             <div className="cf-stat-row">
-              <span className="cf-stat-name">Status</span>
-              <span className="cf-stat-val text-emerald">Synced</span>
+              <span className="cf-stat-name">Data source</span>
+              <span className="cf-stat-val">{p?.codechefHandle ? 'User-entered' : 'No profile data'}</span>
             </div>
           </div>
         </div>
@@ -287,10 +314,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <Shield size={24} className="text-cyan" />
           </div>
           <div>
-            <h3>Unified Cross-Platform Composite Score: {p?.compositeScore || u.arenaRating}</h3>
+            <h3>Unified Platform Composite Score: {p?.compositeScore ?? u.arenaRating}</h3>
             <p>
-              Calculated using weighted platform normalization formula:
-              <code> Score = (LeetCode × 0.45) + (Codeforces × 0.35) + (CodeChef × 0.20)</code>
+              Weighted average of non-zero manually entered ratings; no ratings use the 1200 baseline:
+              <code> LeetCode × 0.35 + Codeforces × 0.45 + CodeChef × 0.20</code>
             </p>
           </div>
         </div>
@@ -298,12 +325,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="tier-progress-preview">
           <div className="tier-label-row">
             <span>Current Tier: <strong>{u.ratingTier}</strong></span>
-            <span>Next: <strong>Legendary (2400)</strong></span>
+              <span>
+                {nextTier
+                  ? <>Next: <strong>{nextTier.name} ({nextTier.rating})</strong></>
+                  : <strong>Top tier reached</strong>}
+              </span>
           </div>
           <div className="progress-bg">
             <div
               className="progress-fill composite"
-              style={{ width: `${Math.min(100, Math.round(((u.arenaRating - 1200) / 1200) * 100))}%` }}
+              style={{ width: `${tierProgress}%` }}
             />
           </div>
         </div>
@@ -313,8 +344,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div className="submissions-history-section">
         <div className="section-header-row">
           <div>
-            <h2>Recent Solved Arena Submissions</h2>
-            <p>Your latest evaluated algorithmic solutions across all matches and practice sessions</p>
+            <h2>Recent Submissions</h2>
+            <p>Latest public practice attempts and submissions from completed matches</p>
           </div>
         </div>
 
@@ -379,12 +410,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="modal-backdrop">
           <div className="modal-content">
             <div className="modal-header">
-              <h3>Sync Multi-Platform Handles &amp; Ratings</h3>
+              <h3>Edit Platform Handles &amp; Ratings</h3>
               <button className="btn-close-modal" onClick={() => setShowSyncModal(false)}>
                 ✕
               </button>
             </div>
 
+            <p className="profile-edit-note">
+              Enter your current stats manually. CodeArena does not fetch or verify ratings from these platforms.
+            </p>
             <form onSubmit={handleSyncSubmit}>
               <div className="form-section-header">LeetCode Profile</div>
               <div className="form-row-2">

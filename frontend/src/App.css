@@ -3155,3 +3155,112 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.auth-user-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.auth-user-name {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.auth-nav-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 0.45rem 0.8rem;
+  background: var(--input-bg);
+  color: var(--text-main);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.auth-nav-button:hover {
+  border-color: var(--accent-primary);
+  background: rgba(99, 102, 241, 0.14);
+  transform: translateY(-1px);
+}
+
+.auth-dialog {
+  max-width: 440px;
+}
+
+.auth-dialog .modal-header {
+  align-items: flex-start;
+  margin-bottom: 0.75rem;
+}
+
+.auth-dialog-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.45rem;
+  color: var(--accent-cyan);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.auth-dialog-description,
+.profile-edit-note {
+  margin: 0 0 1.25rem;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.auth-submit-button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  background: linear-gradient(135deg, var(--accent-primary), #4f46e5);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.auth-submit-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.auth-error-message {
+  margin: 0 0 1rem;
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  background: rgba(244, 63, 94, 0.1);
+  color: var(--accent-rose);
+  font-size: 0.82rem;
+}
+
+.auth-mode-switch {
+  margin: 1.15rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.auth-mode-switch button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent-cyan);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

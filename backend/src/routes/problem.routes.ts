@@ -1,13 +1,24 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
 import { evaluateSubmission, TestCase } from '../services/judge.service';
+import { JudgeQueueFullError, judgeQueue } from '../services/judge.queue';
+import { requireAuth } from '../middlewares/requireAuth';
+import { requireSandboxedLanguage } from '../middlewares/requireSandboxedLanguage';
+import { validateRequest } from '../middlewares/validateRequest';
+import { publicProblemSelect, toPublicProblem } from '../services/public-problem';
+import {
+  emptyObjectSchema,
+  problemListQuerySchema,
+  problemSlugParamsSchema,
+  runProblemBodySchema,
+} from '../validation/requestSchemas';
 
 const router = Router();
 
 // GET /api/problems - List all problems
-router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/', validateRequest({ query: problemListQuerySchema }), async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const { difficulty, category, search } = req.query;
+    const { difficulty, category, search } = res.locals.validatedQuery;
 
     const whereClause: any = {};
     if (difficulty && typeof difficulty === 'string' && difficulty !== 'All') {
@@ -48,17 +59,13 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-// GET /api/problems/:slug - Public problem details (test cases are private)
-router.get('/:slug', async (req: Request, res: Response, next: NextFunction) => {
+// GET /api/problems/:slug - Public problem details; hidden tests remain server-side.
+router.get('/:slug', validateRequest({ params: problemSlugParamsSchema, query: emptyObjectSchema }), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { slug } = req.params;
     const problem = await prisma.problem.findUnique({
       where: { slug },
-      select: {
-        id: true, title: true, slug: true, difficulty: true, category: true,
-        description: true, starterCode: true, timeLimitMs: true,
-        memoryLimitMb: true, acceptanceRate: true, createdAt: true,
-      },
+      select: publicProblemSelect,
     });
 
     if (!problem) {
@@ -66,14 +73,14 @@ router.get('/:slug', async (req: Request, res: Response, next: NextFunction) => 
       return;
     }
 
-    res.status(200).json({ success: true, data: problem });
+    res.status(200).json({ success: true, data: toPublicProblem(problem) });
   } catch (error) {
     next(error);
   }
 });
 
 // POST /api/problems/:slug/run - Run code against problem test cases
-router.post('/:slug/run', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:slug/run', validateRequest({ params: problemSlugParamsSchema, body: runProblemBodySchema, query: emptyObjectSchema }), requireAuth, requireSandboxedLanguage, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { slug } = req.params;
     const { code, language = 'javascript' } = req.body;
@@ -99,9 +106,16 @@ router.post('/:slug/run', async (req: Request, res: Response, next: NextFunction
       parsedTestCases = [];
     }
 
-    const verdict = await evaluateSubmission(code, parsedTestCases, undefined, language);
+    const verdict = await judgeQueue.enqueue(() => evaluateSubmission(code, parsedTestCases, undefined, language, {
+      unorderedArrays: problem.unorderedArrays,
+      floatTolerance: problem.floatTolerance,
+    }, problem.signature));
     res.status(200).json({ success: true, verdict });
   } catch (error) {
+    if (error instanceof JudgeQueueFullError) {
+      res.set('Retry-After', '1').status(429).json({ success: false, message: error.message });
+      return;
+    }
     next(error);
   }
 });

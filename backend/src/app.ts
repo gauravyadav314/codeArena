@@ -1,5 +1,6 @@
 import express, { Application } from 'express';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import { env } from './config/env';
 import { apiRouter } from './routes';
 import { healthRoutes } from './routes/health.routes';
@@ -16,19 +17,9 @@ export const createApp = (): Application => {
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '64kb' }));
+  app.use(cookieParser());
+  app.use(express.json({ limit: '256kb' }));
   app.use(express.urlencoded({ extended: true, limit: '64kb' }));
-
-  // These routes trust caller-provided identities or execute code without
-  // isolation. Fail closed until authenticated, sandboxed replacements exist.
-  const unavailable: express.RequestHandler = (_req, res) => {
-    res.status(503).json({ success: false, message: 'Temporarily unavailable pending security upgrades' });
-  };
-  app.post('/api/problems/:slug/run', unavailable);
-  app.post('/api/matches/create', unavailable);
-  app.post('/api/matches/:code/join', unavailable);
-  app.post('/api/matches/:code/submit', unavailable);
-  app.post('/api/users/sync-profile', unavailable);
 
   // Root health check & API router
   app.use('/health', healthRoutes);

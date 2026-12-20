@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Code2,
   Search,
@@ -14,16 +14,20 @@ import {
   Check,
   Zap,
 } from 'lucide-react';
-import type { Problem, JudgeVerdict } from '../types';
+import type { Problem, User, JudgeVerdict } from '../types';
 import { api } from '../services/api';
 import { SUPPORTED_LANGUAGES, getStarterCode } from '../utils/starterTemplates';
 
 interface ProblemsViewProps {
+  currentUser: User | null;
   onChallengeProblem?: (problemId: string) => void;
+  onRequestAuth: () => void;
 }
 
 export const ProblemsView: React.FC<ProblemsViewProps> = ({
+  currentUser,
   onChallengeProblem,
+  onRequestAuth,
 }) => {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -51,8 +55,7 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
     'Trees',
   ];
 
-  const fetchProblems = async () => {
-    setLoading(true);
+  const fetchProblems = useCallback(async () => {
     try {
       const res = await api.getProblems({
         difficulty: selectedDifficulty,
@@ -67,11 +70,11 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedDifficulty, selectedCategory, search]);
 
   useEffect(() => {
-    fetchProblems();
-  }, [selectedDifficulty, selectedCategory, search]);
+    void fetchProblems();
+  }, [fetchProblems]);
 
   const openStudio = async (problem: Problem) => {
     try {
@@ -111,6 +114,10 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
   };
 
   const handleRunCode = async () => {
+    if (!currentUser) {
+      onRequestAuth();
+      return;
+    }
     if (!activeProblem) return;
     setRunning(true);
     try {
@@ -229,7 +236,11 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
             <div className="editor-footer-actions">
               <div className="action-hint">
                 <Zap size={14} className="text-amber" />
-                <span>Sandboxed in Node.js VM engine</span>
+                <span>
+                  {selectedLanguage === 'javascript' || selectedLanguage === 'typescript'
+                    ? 'JS/TS runner is not sandboxed'
+                    : 'Docker runner with network isolation'}
+                </span>
               </div>
               <button
                 className="btn-run-tests"
@@ -337,7 +348,10 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
               className="search-input"
               placeholder="Search problems by name or concept..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setLoading(true);
+                setSearch(e.target.value);
+              }}
             />
           </div>
 
@@ -346,7 +360,10 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
               <button
                 key={diff}
                 className={`filter-diff-btn ${selectedDifficulty === diff ? 'active' : ''} ${diff.toLowerCase()}`}
-                onClick={() => setSelectedDifficulty(diff)}
+                onClick={() => {
+                  setLoading(true);
+                  setSelectedDifficulty(diff);
+                }}
               >
                 {diff}
               </button>
@@ -360,7 +377,10 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
             <button
               key={cat}
               className={`cat-pill-btn ${selectedCategory === cat ? 'active' : ''}`}
-              onClick={() => setSelectedCategory(cat)}
+              onClick={() => {
+                setLoading(true);
+                setSelectedCategory(cat);
+              }}
             >
               {cat}
             </button>

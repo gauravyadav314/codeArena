@@ -25,7 +25,6 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const [search, setSearch] = useState<string>('');
 
   const fetchLeaderboard = async () => {
-    setLoading(true);
     try {
       const res = await api.getUsers();
       if (res.success) {
@@ -39,7 +38,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   };
 
   useEffect(() => {
-    fetchLeaderboard();
+    void fetchLeaderboard();
   }, []);
 
   const filteredUsers = users.filter((u) => {
@@ -86,12 +85,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         <div className="lb-hero-content">
           <div className="pill-badge">
             <Trophy size={14} className="text-amber" />
-            <span>Official ELO Rankings</span>
+            <span>Arena Rating Rankings</span>
           </div>
           <h1>Global Arena Leaderboard</h1>
           <p>
-            Rankings calibrated from 1v1 battle victories, synchronized cross-platform ratings
-            across LeetCode, Codeforces, and CodeChef, and win-streak multipliers.
+            Rankings reflect completed 1v1 results and platform ratings entered on account profiles.
+            Add your LeetCode, Codeforces, and CodeChef stats to calculate a composite rating.
           </p>
         </div>
 
@@ -102,13 +101,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           </div>
           <div className="summary-pill">
             <span className="summary-val text-amber">
-              {users[0]?.arenaRating ?? 2185}
+                {users[0]?.arenaRating ?? '—'}
             </span>
-            <span className="summary-lbl">Peak ELO</span>
+            <span className="summary-lbl">Top Arena Rating</span>
           </div>
           <div className="summary-pill">
             <span className="summary-val text-rose">
-              {Math.max(...users.map((u) => u.streak), 8)}
+              {users.length > 0 ? Math.max(...users.map((u) => u.streak)) : '—'}
             </span>
             <span className="summary-lbl">Top Streak</span>
           </div>
@@ -128,7 +127,14 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           />
         </div>
 
-        <button className="btn-refresh" onClick={fetchLeaderboard} disabled={loading}>
+        <button
+          className="btn-refresh"
+          onClick={() => {
+            setLoading(true);
+            void fetchLeaderboard();
+          }}
+          disabled={loading}
+        >
           <RotateCcw size={15} className={loading ? 'spin' : ''} />
           <span>Refresh</span>
         </button>
