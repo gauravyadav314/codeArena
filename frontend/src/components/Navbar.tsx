@@ -1,5 +1,5 @@
 import React from 'react';
-import { Swords, Code2, Trophy, UserCircle, Activity, ChevronDown, Check, Sun, Moon } from 'lucide-react';
+import { Swords, Code2, Trophy, UserCircle, Activity, Sun, Moon, LogIn, LogOut } from 'lucide-react';
 import type { User } from '../types';
 
 export type TabType = 'arena' | 'problems' | 'leaderboard' | 'profile' | 'telemetry';
@@ -8,8 +8,8 @@ interface NavbarProps {
   activeTab: TabType;
   onTabChange: (tab: TabType) => void;
   currentUser: User | null;
-  users: User[];
-  onSelectUser: (user: User) => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
   backendStatus: 'healthy' | 'checking' | 'error';
   latency: number | null;
   theme: 'dark' | 'light';
@@ -21,26 +21,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   onTabChange,
   currentUser,
-  users,
-  onSelectUser,
+  onSignIn,
+  onSignOut,
   backendStatus,
   latency,
   theme,
   onToggleTheme,
 }) => {
-  const [userDropdownOpen, setUserDropdownOpen] = React.useState(false);
-  const dropdownRef = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setUserDropdownOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
   return (
     <header className="navbar">
       <div className="navbar-container">
@@ -99,60 +86,26 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </nav>
 
-        {/* User Persona & API Status */}
+        {/* Authenticated identity & API status */}
         <div className="nav-meta">
-          {/* Active User Switcher */}
-          {currentUser && (
-            <div className="user-switcher-container" ref={dropdownRef}>
-              <button
-                className="user-profile-badge"
-                onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                title="Switch Active Persona for Arena Testing"
-              >
-                {currentUser.avatarUrl ? (
-                  <img src={currentUser.avatarUrl} alt={currentUser.username} className="user-avatar-mini" />
-                ) : (
-                  <div className="user-avatar-fallback">{currentUser.username[0]?.toUpperCase()}</div>
-                )}
-                <div className="user-badge-info">
-                  <span className="user-badge-name">{currentUser.name || currentUser.username}</span>
-                  <span className="user-badge-rating">
-                    <span className="rating-num">{currentUser.arenaRating}</span>
-                    <span className="rating-tier-tag">{currentUser.ratingTier}</span>
-                  </span>
-                </div>
-                <ChevronDown size={14} className={`dropdown-arrow ${userDropdownOpen ? 'rotated' : ''}`} />
-              </button>
-
-              {userDropdownOpen && (
-                <div className="user-dropdown-menu">
-                  <div className="dropdown-header">Switch Player Persona</div>
-                  {users.map((u) => (
-                    <div
-                      key={u.id}
-                      className={`dropdown-item ${u.username === currentUser.username ? 'active' : ''}`}
-                      onClick={() => {
-                        onSelectUser(u);
-                        setUserDropdownOpen(false);
-                      }}
-                    >
-                      {u.avatarUrl ? (
-                        <img src={u.avatarUrl} alt={u.username} className="dropdown-item-avatar" />
-                      ) : (
-                        <div className="dropdown-item-avatar-fallback">{u.username[0]?.toUpperCase()}</div>
-                      )}
-                      <div className="dropdown-item-details">
-                        <span className="dropdown-item-title">{u.name || u.username}</span>
-                        <span className="dropdown-item-subtitle">@{u.username} • {u.arenaRating} rating</span>
-                      </div>
-                      {u.username === currentUser.username && (
-                        <Check size={16} className="dropdown-check" />
-                      )}
-                    </div>
-                  ))}
-                </div>
+          {currentUser ? (
+            <div className="auth-user-summary">
+              {currentUser.avatarUrl ? (
+                <img src={currentUser.avatarUrl} alt="" className="user-avatar-mini" />
+              ) : (
+                <div className="user-avatar-fallback">{currentUser.username[0]?.toUpperCase()}</div>
               )}
+              <span className="auth-user-name">@{currentUser.username}</span>
+              <button className="auth-nav-button" onClick={onSignOut} title="Sign out">
+                <LogOut size={15} />
+                <span>Sign out</span>
+              </button>
             </div>
+          ) : (
+            <button className="auth-nav-button" onClick={onSignIn}>
+              <LogIn size={15} />
+              <span>Sign in</span>
+            </button>
           )}
 
           {/* Dark / Light Mode Toggle Button */}

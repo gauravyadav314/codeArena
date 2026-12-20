@@ -30,8 +30,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
         </div>
         <h1>System Architecture &amp; Live Probes</h1>
         <p>
-          Continuous real-time diagnostics monitoring API uptime, Node.js microservices latency,
-          Prisma ORM connection pool, and SQLite database health.
+          The health probe reports API reachability and process uptime. It does not currently run a database connectivity check or stream real-time events.
         </p>
 
         <div className="telemetry-stat-pills">

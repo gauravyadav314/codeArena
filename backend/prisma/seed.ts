@@ -2,6 +2,17 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+function makeProblemSignature(
+  functionName: string,
+  returnType: string,
+  parameters: Array<{ name: string; type: string }>
+): string {
+  return JSON.stringify({
+    functionName,
+    cpp: { className: 'Solution', returnType, parameters },
+  });
+}
+
 async function main() {
   console.log('[Seed] Clearing existing records...');
   await prisma.submission.deleteMany();
@@ -153,6 +164,7 @@ Explanation: Because nums[0] + nums[1] == 9, we return [0, 1].
   }
   return [];
 }`,
+      signature: makeProblemSignature('twoSum', 'vector<int>', [{ name: 'nums', type: 'vector<int>&' }, { name: 'target', type: 'int' }]),
       testCases: JSON.stringify([
         { input: { nums: [2, 7, 11, 15], target: 9 }, expected: [0, 1] },
         { input: { nums: [3, 2, 4], target: 6 }, expected: [1, 2] },
@@ -195,6 +207,7 @@ Output: true
   }
   return stack.length === 0;
 }`,
+      signature: makeProblemSignature('isValid', 'bool', [{ name: 's', type: 'string&' }]),
       testCases: JSON.stringify([
         { input: { s: '()' }, expected: true },
         { input: { s: '()[]{}' }, expected: true },
@@ -236,6 +249,7 @@ Explanation: The answer is "abc", with the length of 3.
   }
   return maxLen;
 }`,
+      signature: makeProblemSignature('lengthOfLongestSubstring', 'int', [{ name: 's', type: 'string&' }]),
       testCases: JSON.stringify([
         { input: { s: 'abcabcbb' }, expected: 3 },
         { input: { s: 'bbbbb' }, expected: 1 },
@@ -274,6 +288,7 @@ Output: 49
   }
   return max;
 }`,
+      signature: makeProblemSignature('maxArea', 'int', [{ name: 'height', type: 'vector<int>&' }]),
       testCases: JSON.stringify([
         { input: { height: [1, 8, 6, 2, 5, 4, 8, 3, 7] }, expected: 49 },
         { input: { height: [1, 1] }, expected: 1 },
@@ -281,6 +296,73 @@ Output: 49
       timeLimitMs: 2000,
       memoryLimitMb: 256,
       acceptanceRate: 54.9,
+    },
+  });
+
+  const p5 = await prisma.problem.create({
+    data: {
+      title: 'Tree Height from Parent List',
+      slug: 'tree-height-from-parent-list',
+      difficulty: 'Easy',
+      category: 'Trees',
+      description: `Given a valid rooted tree encoded as a parent array, return its height. The root has parent -1; every other value is the parent node's index. The root has depth 1.`,
+      starterCode: `function treeHeight(parent) {
+  const depth = new Array(parent.length).fill(0);
+  function getDepth(node) {
+    if (depth[node]) return depth[node];
+    depth[node] = parent[node] === -1 ? 1 : getDepth(parent[node]) + 1;
+    return depth[node];
+  }
+  return parent.reduce((height, _, node) => Math.max(height, getDepth(node)), 0);
+}`,
+      signature: makeProblemSignature('treeHeight', 'int', [{ name: 'parent', type: 'vector<int>&' }]),
+      testCases: JSON.stringify([
+        { input: { parent: [-1, 0, 0, 1, 1, 3] }, expected: 4 },
+        { input: { parent: [-1, 0, 1, 2] }, expected: 4 },
+        { input: { parent: [-1] }, expected: 1 },
+      ]),
+      timeLimitMs: 1000,
+      memoryLimitMb: 128,
+      acceptanceRate: 72.5,
+    },
+  });
+
+  const p6 = await prisma.problem.create({
+    data: {
+      title: 'Count Graph Components',
+      slug: 'count-graph-components',
+      difficulty: 'Medium',
+      category: 'Graphs',
+      description: `Given an undirected graph with n vertices labelled from 0 to n - 1 and an edge list, return the number of connected components.`,
+      starterCode: `function countComponents(n, edges) {
+  const parent = Array.from({ length: n }, (_, index) => index);
+  function find(value) {
+    if (parent[value] !== value) parent[value] = find(parent[value]);
+    return parent[value];
+  }
+  let components = n;
+  for (const [left, right] of edges) {
+    const rootLeft = find(left);
+    const rootRight = find(right);
+    if (rootLeft !== rootRight) {
+      parent[rootLeft] = rootRight;
+      components--;
+    }
+  }
+  return components;
+}`,
+      signature: makeProblemSignature('countComponents', 'int', [
+        { name: 'n', type: 'int' },
+        { name: 'edges', type: 'vector<vector<int>>&' },
+      ]),
+      testCases: JSON.stringify([
+        { input: { n: 5, edges: [[0, 1], [1, 2], [3, 4]] }, expected: 2 },
+        { input: { n: 4, edges: [[0, 1], [2, 3]] }, expected: 2 },
+        { input: { n: 0, edges: [] }, expected: 0 },
+      ]),
+      timeLimitMs: 1500,
+      memoryLimitMb: 128,
+      acceptanceRate: 61.8,
     },
   });
 

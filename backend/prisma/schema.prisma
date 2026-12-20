@@ -21,6 +21,7 @@ model User {
   id               String       @id @default(uuid())
   username         String       @unique
   email            String       @unique
+  passwordHash     String?
   name             String?
   avatarUrl        String?
   bio              String?
@@ -70,10 +71,13 @@ model Problem {
   category       String       // "Arrays & Hashing" | "Two Pointers" | "Dynamic Programming" | "Trees" | "Graphs"
   description    String
   starterCode    String
+  signature      String       @default("") // JSON signature metadata for language harness generation
   testCases      String       // JSON string: [{ input: any, expected: any }]
   timeLimitMs    Int          @default(2000)
   memoryLimitMb  Int          @default(256)
   acceptanceRate Float        @default(68.5)
+  unorderedArrays Boolean     @default(false)
+  floatTolerance Float        @default(0.000001)
   createdAt      DateTime     @default(now())
 
   matches        Match[]

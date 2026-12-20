@@ -21,7 +21,7 @@ export interface UserProfile {
 export interface User {
   id: string;
   username: string;
-  email: string;
+  email?: string;
   name?: string | null;
   avatarUrl?: string | null;
   bio?: string | null;

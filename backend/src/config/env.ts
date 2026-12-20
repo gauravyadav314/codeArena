@@ -9,6 +9,7 @@ export interface AppConfig {
   NODE_ENV: string;
   CLIENT_ORIGIN: string;
   DATABASE_URL: string;
+  JWT_SECRET: string;
 }
 
 export const env: AppConfig = {
@@ -16,4 +17,5 @@ export const env: AppConfig = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   CLIENT_ORIGIN: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
   DATABASE_URL: process.env.DATABASE_URL || '',
+  JWT_SECRET: process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'codearena-local-development-secret-change-me'),
 };

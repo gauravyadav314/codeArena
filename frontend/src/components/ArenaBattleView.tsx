@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Swords,
   Play,
@@ -15,8 +15,7 @@ import {
   Copy,
   Check,
   ChevronRight,
-  ArrowLeft,
-  Bot
+  ArrowLeft
 } from 'lucide-react';
 import type { Match, Problem, User, JudgeVerdict } from '../types';
 import { api } from '../services/api';
@@ -24,14 +23,14 @@ import { SUPPORTED_LANGUAGES, getStarterCode } from '../utils/starterTemplates';
 
 interface ArenaBattleViewProps {
   currentUser: User | null;
-  users: User[];
   onRefreshUsers: () => void;
+  onRequestAuth: () => void;
 }
 
 export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
   currentUser,
-  users,
   onRefreshUsers,
+  onRequestAuth,
 }) => {
   const [matches, setMatches] = useState<Match[]>([]);
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -60,8 +59,7 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Load matches and problems on mount
-  const loadArenaData = async () => {
-    setLoading(true);
+  const loadArenaData = useCallback(async () => {
     try {
       const [matchesRes, problemsRes] = await Promise.all([
         api.getMatches(),
@@ -70,8 +68,8 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
       if (matchesRes.success) setMatches(matchesRes.data);
       if (problemsRes.success) {
         setProblems(problemsRes.data);
-        if (problemsRes.data.length > 0 && !createProblemId) {
-          setCreateProblemId(problemsRes.data[0].id);
+        if (problemsRes.data.length > 0) {
+          setCreateProblemId((currentId) => currentId || problemsRes.data[0].id);
         }
       }
     } catch (err) {
@@ -79,11 +77,16 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  const refreshArenaData = useCallback(async () => {
+    setLoading(true);
+    await loadArenaData();
+  }, [loadArenaData]);
 
   useEffect(() => {
-    loadArenaData();
-  }, []);
+    void loadArenaData();
+  }, [loadArenaData]);
 
   // When a match is selected, load its details and initialize code
   const enterMatch = async (matchCode: string) => {
@@ -160,17 +163,19 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
   // Host new match
   const handleCreateMatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser) return;
+    if (!currentUser) {
+      onRequestAuth();
+      return;
+    }
     setCreating(true);
     try {
       const res = await api.createMatch({
         problemId: createProblemId,
-        player1Username: currentUser.username,
         durationSeconds: createDuration,
       });
       if (res.success) {
         setShowCreateModal(false);
-        await loadArenaData();
+        await refreshArenaData();
         enterMatch(res.data.code);
       }
     } catch (err) {
@@ -182,11 +187,14 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
 
   // Join match as player 2
   const handleJoinMatch = async (matchCode: string) => {
-    if (!currentUser) return;
+    if (!currentUser) {
+      onRequestAuth();
+      return;
+    }
     try {
-      const res = await api.joinMatch(matchCode, currentUser.username);
+      const res = await api.joinMatch(matchCode);
       if (res.success) {
-        await loadArenaData();
+        await refreshArenaData();
         enterMatch(matchCode);
       }
     } catch (err) {
@@ -196,7 +204,10 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
 
   // Quick Match: Find waiting match or create one
   const handleQuickMatch = async () => {
-    if (!currentUser) return;
+    if (!currentUser) {
+      onRequestAuth();
+      return;
+    }
     const waitingMatch = matches.find((m) => m.status === 'WAITING' && m.player1?.username !== currentUser.username);
     if (waitingMatch) {
       handleJoinMatch(waitingMatch.code);
@@ -207,11 +218,10 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
       try {
         const res = await api.createMatch({
           problemId: problem.id,
-          player1Username: currentUser.username,
           durationSeconds: 900,
         });
         if (res.success) {
-          await loadArenaData();
+          await refreshArenaData();
           enterMatch(res.data.code);
         }
       } catch (err) {
@@ -220,40 +230,12 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
     }
   };
 
-  // Bot challenger simulator
-  const handleSimulateBotOpponent = async () => {
-    if (!selectedMatch || !currentUser) return;
-    // Find an alternate user to join
-    const opponent = users.find((u) => u.username !== currentUser.username) || {
-      username: 'sophia_code',
-    };
-
-    try {
-      const joinRes = await api.joinMatch(selectedMatch.code, opponent.username);
-      if (joinRes.success) {
-        setSelectedMatch((prev) => {
-          if (!prev) return joinRes.data;
-          return {
-            ...prev,
-            ...joinRes.data,
-            player1: joinRes.data.player1 || prev.player1,
-            player2: joinRes.data.player2 || prev.player2,
-            problem: joinRes.data.problem || prev.problem,
-          };
-        });
-        setMatchEvents((prev) => [
-          ...prev,
-          `Opponent @${opponent.username} entered the arena! Duel commenced.`,
-        ]);
-        await loadArenaData();
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   // Run tests locally without final submission
   const handleRunTests = async () => {
+    if (!currentUser) {
+      onRequestAuth();
+      return;
+    }
     if (!selectedMatch) return;
     setRunningTests(true);
     try {
@@ -275,11 +257,14 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
 
   // Submit code to official judge for match evaluation
   const handleSubmitCode = async () => {
-    if (!selectedMatch || !currentUser) return;
+    if (!currentUser) {
+      onRequestAuth();
+      return;
+    }
+    if (!selectedMatch) return;
     setSubmitting(true);
     try {
       const res = await api.submitMatchCode(selectedMatch.code, {
-        username: currentUser.username,
         codeContent: code,
         language: selectedLanguage,
       });
@@ -311,7 +296,7 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
             `Submission: ${res.verdict.status} (${res.verdict.passedCount}/${res.verdict.totalCount} tests passed)`,
           ]);
         }
-        await loadArenaData();
+        await refreshArenaData();
       }
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Submission failed');
@@ -395,7 +380,7 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
                 Join an active duel or watch live head-to-head coding sessions
               </p>
             </div>
-            <button className="btn-refresh" onClick={loadArenaData} disabled={loading}>
+            <button className="btn-refresh" onClick={refreshArenaData} disabled={loading}>
               <RotateCcw size={15} className={loading ? 'spin' : ''} />
               <span>Refresh</span>
             </button>
@@ -624,17 +609,6 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
         </div>
 
         <div className="live-nav-right">
-          {!opponentPlayer && selectedMatch.status === 'WAITING' && (
-            <button
-              className="btn-bot-challenge"
-              onClick={handleSimulateBotOpponent}
-              title="Spawn simulated opponent for practice duel"
-            >
-              <Bot size={16} />
-              <span>Invite AI Opponent</span>
-            </button>
-          )}
-
           <div className={`match-status-tag ${selectedMatch.status.toLowerCase()}`}>
             {selectedMatch.status === 'IN_PROGRESS' ? 'LIVE DUEL' : selectedMatch.status}
           </div>
@@ -800,7 +774,11 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
             <div className="editor-footer-actions">
               <div className="action-hint">
                 <Zap size={14} className="text-amber" />
-                <span>Runs securely in backend VM container</span>
+                <span>
+                  {selectedLanguage === 'javascript' || selectedLanguage === 'typescript'
+                    ? 'JS/TS runner is not sandboxed'
+                    : 'Docker runner with network isolation'}
+                </span>
               </div>
 
               <div className="action-btn-group">
@@ -932,7 +910,7 @@ export const ArenaBattleView: React.FC<ArenaBattleViewProps> = ({
                 onClick={() => {
                   setVictoryModalOpen(false);
                   setSelectedMatch(null);
-                  loadArenaData();
+                  void refreshArenaData();
                 }}
               >
                 Back to Arena Lobby

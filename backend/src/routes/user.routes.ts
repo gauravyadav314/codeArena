@@ -1,16 +1,18 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
 import { calculateCompositeScore, getRatingTier } from '../services/rating.service';
+import { publicUserSelect } from '../services/public-user';
+import { requireAuth } from '../middlewares/requireAuth';
+import { validateRequest } from '../middlewares/validateRequest';
+import { emptyObjectSchema, syncProfileBodySchema, usernameParamsSchema } from '../validation/requestSchemas';
 
 const router = Router();
 
 // GET /api/users - Leaderboard ranking
-router.get('/', async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/', validateRequest({ query: emptyObjectSchema }), async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const users = await prisma.user.findMany({
-      include: {
-        profile: true,
-      },
+      select: publicUserSelect,
       orderBy: {
         arenaRating: 'desc',
       },
@@ -23,14 +25,20 @@ router.get('/', async (_req: Request, res: Response, next: NextFunction) => {
 });
 
 // GET /api/users/:username - User profile details with multi-platform stats
-router.get('/:username', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/:username', validateRequest({ params: usernameParamsSchema, query: emptyObjectSchema }), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { username } = req.params;
     const user = await prisma.user.findUnique({
       where: { username },
-      include: {
-        profile: true,
+      select: {
+        ...publicUserSelect,
         submissions: {
+          where: {
+            OR: [
+              { matchId: null },
+              { match: { is: { status: 'COMPLETED' } } },
+            ],
+          },
           include: {
             problem: true,
           },
@@ -52,10 +60,9 @@ router.get('/:username', async (req: Request, res: Response, next: NextFunction)
 });
 
 // POST /api/users/sync-profile - Update platform handles and recompute composite rating
-router.post('/sync-profile', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/sync-profile', validateRequest({ body: syncProfileBodySchema, query: emptyObjectSchema }), requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const {
-      username,
       leetcodeUsername,
       codeforcesHandle,
       codechefHandle,
@@ -65,9 +72,14 @@ router.post('/sync-profile', async (req: Request, res: Response, next: NextFunct
       codechefRating,
     } = req.body;
 
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
+
     const user = await prisma.user.findUnique({
-      where: { username: username || 'gauravyadav' },
-      include: { profile: true },
+      where: { id: req.user.id },
+      select: { id: true, profile: true },
     });
 
     if (!user) {
@@ -115,9 +127,7 @@ router.post('/sync-profile', async (req: Request, res: Response, next: NextFunct
           },
         },
       },
-      include: {
-        profile: true,
-      },
+      select: publicUserSelect,
     });
 
     res.status(200).json({

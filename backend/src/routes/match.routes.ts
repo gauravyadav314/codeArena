@@ -1,13 +1,55 @@
+import { randomBytes } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { evaluateSubmission, TestCase } from '../services/judge.service';
+import { JudgeQueueFullError, judgeQueue } from '../services/judge.queue';
+import { matchPlayerSelect } from '../services/public-user';
+import { requireAuth } from '../middlewares/requireAuth';
+import { validateRequest } from '../middlewares/validateRequest';
+import {
+  createMatchBodySchema,
+  emptyObjectSchema,
+  matchCodeParamsSchema,
+  matchListQuerySchema,
+  submitMatchBodySchema,
+} from '../validation/requestSchemas';
 
 const router = Router();
 
+class MatchNotActiveError extends Error {
+  constructor() {
+    super('Match is no longer in progress.');
+  }
+}
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const ROOM_CODE_RANDOM_LENGTH = 12;
+const ROOM_CODE_CREATE_ATTEMPTS = 5;
+
+function generateRoomCode(): string {
+  const bytes = randomBytes(ROOM_CODE_RANDOM_LENGTH);
+  let suffix = '';
+  for (const byte of bytes) suffix += ROOM_CODE_ALPHABET[byte % ROOM_CODE_ALPHABET.length];
+  return `AR-${suffix}`;
+}
+
+function isCodeUniqueConflict(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 'P2002') {
+    return false;
+  }
+  if (!('meta' in error) || typeof error.meta !== 'object' || error.meta === null || !('target' in error.meta)) {
+    return true;
+  }
+  const target = error.meta.target;
+  if (Array.isArray(target)) return target.includes('code');
+  return typeof target === 'string' && target.toLowerCase().includes('code');
+}
+
 // GET /api/matches - List all matches
-router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/', validateRequest({ query: matchListQuerySchema }), async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const { status } = req.query;
+    const { status } = res.locals.validatedQuery;
     const where: any = {};
     if (status && typeof status === 'string' && status !== 'All') {
       where.status = status;
@@ -16,12 +58,8 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
     const matches = await prisma.match.findMany({
       where,
       include: {
-        player1: {
-          select: { id: true, username: true, name: true, avatarUrl: true, arenaRating: true, ratingTier: true },
-        },
-        player2: {
-          select: { id: true, username: true, name: true, avatarUrl: true, arenaRating: true, ratingTier: true },
-        },
+        player1: { select: matchPlayerSelect },
+        player2: { select: matchPlayerSelect },
         problem: {
           select: { id: true, title: true, slug: true, difficulty: true, category: true },
         },
@@ -40,18 +78,14 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 });
 
 // GET /api/matches/:code - Get single match details
-router.get('/:code', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/:code', validateRequest({ params: matchCodeParamsSchema, query: emptyObjectSchema }), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { code } = req.params;
     const match = await prisma.match.findUnique({
       where: { code },
       include: {
-        player1: {
-          select: { id: true, username: true, name: true, avatarUrl: true, arenaRating: true, ratingTier: true },
-        },
-        player2: {
-          select: { id: true, username: true, name: true, avatarUrl: true, arenaRating: true, ratingTier: true },
-        },
+        player1: { select: matchPlayerSelect },
+        player2: { select: matchPlayerSelect },
         problem: true,
         submissions: {
           include: {
@@ -67,26 +101,35 @@ router.get('/:code', async (req: Request, res: Response, next: NextFunction) => 
       return;
     }
 
-    res.status(200).json({ success: true, data: match });
+    const responseMatch = match.status === 'COMPLETED'
+      ? match
+      : { ...match, submissions: [] };
+    res.status(200).json({ success: true, data: responseMatch });
   } catch (error) {
     next(error);
   }
 });
 
 // POST /api/matches/create - Create a new 1v1 match room
-router.post('/create', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/create', validateRequest({ body: createMatchBodySchema, query: emptyObjectSchema }), requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { problemId, player1Username, durationSeconds } = req.body;
+    const { problemId } = req.body ?? {};
+    const host = req.user;
 
-    // Find host player
-    const user = await prisma.user.findFirst({
-      where: player1Username ? { username: player1Username } : undefined,
-    });
-
-    if (!user) {
-      res.status(400).json({ success: false, message: 'Valid host user required' });
+    if (!host) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
       return;
     }
+
+    const requestedDuration = req.body?.durationSeconds;
+    if (
+      requestedDuration !== undefined &&
+      (!Number.isInteger(requestedDuration) || requestedDuration < 60 || requestedDuration > 3600)
+    ) {
+      res.status(400).json({ success: false, message: 'durationSeconds must be an integer from 60 through 3600.' });
+      return;
+    }
+    const duration = requestedDuration === undefined ? 900 : requestedDuration;
 
     // Find problem or pick first one
     const problem = problemId
@@ -98,33 +141,47 @@ router.post('/create', async (req: Request, res: Response, next: NextFunction) =
       return;
     }
 
-    const roomCode = `ARENA-${Math.floor(100 + Math.random() * 900)}`;
+    for (let attempt = 0; attempt < ROOM_CODE_CREATE_ATTEMPTS; attempt += 1) {
+      try {
+        const match = await prisma.match.create({
+          data: {
+            code: generateRoomCode(),
+            player1Id: host.id,
+            problemId: problem.id,
+            status: 'WAITING',
+            durationSeconds: duration,
+          },
+          include: {
+            player1: { select: matchPlayerSelect },
+            problem: true,
+          },
+        });
 
-    const match = await prisma.match.create({
-      data: {
-        code: roomCode,
-        player1Id: user.id,
-        problemId: problem.id,
-        status: 'WAITING',
-        durationSeconds: durationSeconds || 900,
-      },
-      include: {
-        player1: true,
-        problem: true,
-      },
-    });
-
-    res.status(201).json({ success: true, message: 'Arena room created', data: match });
+        res.status(201).json({ success: true, message: 'Arena room created', data: match });
+        return;
+      } catch (error) {
+        if (!isCodeUniqueConflict(error)) throw error;
+        if (attempt === ROOM_CODE_CREATE_ATTEMPTS - 1) {
+          res.status(503).json({ success: false, message: 'Unable to allocate a unique room code. Please try again.' });
+          return;
+        }
+      }
+    }
   } catch (error) {
     next(error);
   }
 });
 
 // POST /api/matches/:code/join - Join as Player 2
-router.post('/:code/join', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:code/join', validateRequest({ params: matchCodeParamsSchema, body: emptyObjectSchema, query: emptyObjectSchema }), requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { code } = req.params;
-    const { username } = req.body;
+    const player2 = req.user;
+
+    if (!player2) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
 
     const match = await prisma.match.findUnique({ where: { code } });
     if (!match) {
@@ -132,33 +189,48 @@ router.post('/:code/join', async (req: Request, res: Response, next: NextFunctio
       return;
     }
 
+    if (match.player1Id === player2.id) {
+      res.status(409).json({ success: false, message: 'The host cannot join their own room as an opponent.' });
+      return;
+    }
+
+    if (match.status !== 'WAITING') {
+      res.status(409).json({ success: false, message: 'Only waiting rooms can be joined.' });
+      return;
+    }
+
     if (match.player2Id) {
-      res.status(400).json({ success: false, message: 'Match already has 2 players' });
+      res.status(409).json({ success: false, message: 'Match already has 2 players' });
       return;
     }
 
-    const player2 = await prisma.user.findFirst({
-      where: username ? { username } : { NOT: { id: match.player1Id } },
-    });
-
-    if (!player2) {
-      res.status(400).json({ success: false, message: 'Opponent player not found' });
-      return;
-    }
-
-    const updatedMatch = await prisma.match.update({
-      where: { code },
+    const claim = await prisma.match.updateMany({
+      where: { code, status: 'WAITING', player2Id: null },
       data: {
         player2Id: player2.id,
         status: 'IN_PROGRESS',
         startedAt: new Date(),
       },
+    });
+
+    if (claim.count !== 1) {
+      res.status(409).json({ success: false, message: 'This room is no longer available to join.' });
+      return;
+    }
+
+    const updatedMatch = await prisma.match.findUnique({
+      where: { code },
       include: {
-        player1: true,
-        player2: true,
+        player1: { select: matchPlayerSelect },
+        player2: { select: matchPlayerSelect },
         problem: true,
       },
     });
+
+    if (!updatedMatch) {
+      res.status(404).json({ success: false, message: 'Match not found' });
+      return;
+    }
 
     res.status(200).json({ success: true, message: 'Player joined match', data: updatedMatch });
   } catch (error) {
@@ -167,17 +239,23 @@ router.post('/:code/join', async (req: Request, res: Response, next: NextFunctio
 });
 
 // POST /api/matches/:code/submit - Submit code and evaluate test cases
-router.post('/:code/submit', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:code/submit', validateRequest({ params: matchCodeParamsSchema, body: submitMatchBodySchema, query: emptyObjectSchema }), requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { code } = req.params;
-    const { username, codeContent, language = 'javascript' } = req.body;
+    const { codeContent, language = 'javascript' } = req.body;
+    const user = req.user;
+
+    if (!user) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
 
     const match = await prisma.match.findUnique({
       where: { code },
       include: {
         problem: true,
-        player1: true,
-        player2: true,
+        player1: { select: matchPlayerSelect },
+        player2: { select: matchPlayerSelect },
       },
     });
 
@@ -186,12 +264,13 @@ router.post('/:code/submit', async (req: Request, res: Response, next: NextFunct
       return;
     }
 
-    const user = await prisma.user.findUnique({
-      where: { username: username || 'gauravyadav' },
-    });
+    if (match.player1Id !== user.id && match.player2Id !== user.id) {
+      res.status(403).json({ success: false, message: 'Only match participants may submit code.' });
+      return;
+    }
 
-    if (!user) {
-      res.status(404).json({ success: false, message: 'User not found' });
+    if (match.status !== 'IN_PROGRESS') {
+      res.status(409).json({ success: false, message: 'Match is not in progress.' });
       return;
     }
 
@@ -202,47 +281,54 @@ router.post('/:code/submit', async (req: Request, res: Response, next: NextFunct
       parsedTestCases = [];
     }
 
-    // Evaluate in safe VM
-    const verdict = await evaluateSubmission(codeContent, parsedTestCases, undefined, language);
+    const verdict = await judgeQueue.enqueue(() => evaluateSubmission(codeContent, parsedTestCases, undefined, language, {
+      unorderedArrays: match.problem.unorderedArrays,
+      floatTolerance: match.problem.floatTolerance,
+    }, match.problem.signature));
+    const result = await prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
+      const currentMatch = await transaction.match.findUnique({
+        where: { id: match.id },
+        select: { status: true },
+      });
+      if (!currentMatch || currentMatch.status !== 'IN_PROGRESS') {
+        throw new MatchNotActiveError();
+      }
 
-    // Save submission record
-    const submission = await prisma.submission.create({
-      data: {
-        matchId: match.id,
-        userId: user.id,
-        problemId: match.problemId,
-        language,
-        code: codeContent,
-        status: verdict.status,
-        passedCount: verdict.passedCount,
-        totalCount: verdict.totalCount,
-        runtimeMs: verdict.runtimeMs,
-      },
-    });
+      const submission = await transaction.submission.create({
+        data: {
+          matchId: match.id,
+          userId: user.id,
+          problemId: match.problemId,
+          language,
+          code: codeContent,
+          status: verdict.status,
+          passedCount: verdict.passedCount,
+          totalCount: verdict.totalCount,
+          runtimeMs: verdict.runtimeMs,
+        },
+      });
 
-    // Check if match should be completed
-    let updatedMatch = match;
-    if (verdict.status === 'ACCEPTED') {
+      if (verdict.status !== 'ACCEPTED') {
+        return { submission, match };
+      }
+
       const isPlayer1 = match.player1Id === user.id;
       const scoreGain = Math.round(100 * (verdict.passedCount / Math.max(verdict.totalCount, 1)));
-
-      updatedMatch = await prisma.match.update({
-        where: { id: match.id },
+      const completion = await transaction.match.updateMany({
+        where: { id: match.id, status: 'IN_PROGRESS' },
         data: {
           status: 'COMPLETED',
           winnerId: user.id,
           endedAt: new Date(),
           ...(isPlayer1 ? { player1Score: scoreGain } : { player2Score: scoreGain }),
         },
-        include: {
-          problem: true,
-          player1: true,
-          player2: true,
-        },
       });
 
-      // Update user stats
-      await prisma.user.update({
+      if (completion.count !== 1) {
+        throw new MatchNotActiveError();
+      }
+
+      await transaction.user.update({
         where: { id: user.id },
         data: {
           wins: { increment: 1 },
@@ -250,15 +336,34 @@ router.post('/:code/submit', async (req: Request, res: Response, next: NextFunct
           arenaRating: { increment: 25 },
         },
       });
-    }
+
+      const completedMatch = await transaction.match.findUnique({
+        where: { id: match.id },
+        include: {
+          problem: true,
+          player1: { select: matchPlayerSelect },
+          player2: { select: matchPlayerSelect },
+        },
+      });
+      if (!completedMatch) throw new MatchNotActiveError();
+      return { submission, match: completedMatch };
+    });
 
     res.status(200).json({
       success: true,
       verdict,
-      submission,
-      match: updatedMatch,
+      submission: result.submission,
+      match: result.match,
     });
   } catch (error) {
+    if (error instanceof MatchNotActiveError) {
+      res.status(409).json({ success: false, message: 'Match is no longer in progress.' });
+      return;
+    }
+    if (error instanceof JudgeQueueFullError) {
+      res.set('Retry-After', '1').status(429).json({ success: false, message: error.message });
+      return;
+    }
     next(error);
   }
 });

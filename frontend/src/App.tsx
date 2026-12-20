@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Navbar, type TabType } from './components/Navbar';
+import { AuthDialog } from './components/AuthDialog';
 import { ArenaBattleView } from './components/ArenaBattleView';
 import { ProblemsView } from './components/ProblemsView';
 import { LeaderboardView } from './components/LeaderboardView';
@@ -10,10 +11,12 @@ import type { User } from './types';
 import { api } from './services/api';
 import './App.css';
 
+const COPYRIGHT_YEAR = new Date().getFullYear();
+
 export function App() {
   const [activeTab, setActiveTab] = useState<TabType>('arena');
-  const [users, setUsers] = useState<User[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
 
   // Theme state: dark / light
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -41,11 +44,9 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
 
-  const apiUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001').replace(/\/$/, '');
+  const apiUrl = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
   const checkHealth = useCallback(async () => {
-    setLoading(true);
-    setError(null);
     const startTime = performance.now();
 
     try {
@@ -74,41 +75,58 @@ export function App() {
     }
   }, [apiUrl]);
 
-  const fetchUsers = useCallback(async () => {
+  const refreshHealth = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    void checkHealth();
+  }, [checkHealth]);
+
+  const refreshSession = useCallback(async () => {
     try {
-      const res = await api.getUsers();
-      if (res.success && res.data.length > 0) {
-        setUsers(res.data);
-        setCurrentUser((prev) => {
-          if (!prev) return res.data[0];
-          // Keep current user updated with latest rating/streak
-          const found = res.data.find((u) => u.id === prev.id);
-          return found || res.data[0];
-        });
+      const session = await api.getSession();
+      const profile = await api.getUser(session.data.username);
+      if (!profile.success || profile.data.id !== session.data.id) {
+        throw new Error('Could not load the signed-in profile.');
       }
-    } catch (err) {
-      console.error('Failed to load users:', err);
+      setCurrentUser(profile.data);
+      return true;
+    } catch {
+      setCurrentUser(null);
+      return false;
     }
   }, []);
 
-  useEffect(() => {
-    checkHealth();
-    fetchUsers();
-  }, [checkHealth, fetchUsers]);
+  const handleAuthenticated = useCallback(async () => {
+    const authenticated = await refreshSession();
+    if (!authenticated) {
+      throw new Error('Sign-in completed, but the session could not be loaded. Please try again.');
+    }
+    setAuthDialogOpen(false);
+  }, [refreshSession]);
 
-  const handleChallengeUser = async (targetUsername: string) => {
-    if (!currentUser) return;
+  const handleSignOut = async () => {
     try {
-      // Create match and join target user as opponent
-      const matchRes = await api.createMatch({
-        player1Username: currentUser.username,
-        durationSeconds: 900,
-      });
+      await api.logout();
+      setCurrentUser(null);
+    } catch (err) {
+      console.error('Sign-out failed:', err);
+    }
+  };
 
-      if (matchRes.success) {
-        await api.joinMatch(matchRes.data.code, targetUsername);
-        setActiveTab('arena');
-      }
+  useEffect(() => {
+    void checkHealth();
+    void refreshSession();
+  }, [checkHealth, refreshSession]);
+
+  const handleChallengeUser = async (_targetUsername: string) => {
+    if (!currentUser) {
+      setAuthDialogOpen(true);
+      return;
+    }
+    try {
+      // Create a room for the authenticated user; opponents join using their own session.
+      const matchRes = await api.createMatch({ durationSeconds: 900 });
+      if (matchRes.success) setActiveTab('arena');
     } catch (err) {
       console.error('Challenge failed:', err);
       setActiveTab('arena');
@@ -116,11 +134,13 @@ export function App() {
   };
 
   const handleChallengeProblem = async (problemId: string) => {
-    if (!currentUser) return;
+    if (!currentUser) {
+      setAuthDialogOpen(true);
+      return;
+    }
     try {
       await api.createMatch({
         problemId,
-        player1Username: currentUser.username,
         durationSeconds: 900,
       });
       setActiveTab('arena');
@@ -142,8 +162,8 @@ export function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         currentUser={currentUser}
-        users={users}
-        onSelectUser={setCurrentUser}
+        onSignIn={() => setAuthDialogOpen(true)}
+        onSignOut={handleSignOut}
         backendStatus={backendStatus}
         latency={latency}
         theme={theme}
@@ -154,14 +174,16 @@ export function App() {
         {activeTab === 'arena' && (
           <ArenaBattleView
             currentUser={currentUser}
-            users={users}
-            onRefreshUsers={fetchUsers}
+            onRefreshUsers={refreshSession}
+            onRequestAuth={() => setAuthDialogOpen(true)}
           />
         )}
 
         {activeTab === 'problems' && (
           <ProblemsView
+            currentUser={currentUser}
             onChallengeProblem={handleChallengeProblem}
+            onRequestAuth={() => setAuthDialogOpen(true)}
           />
         )}
 
@@ -175,7 +197,8 @@ export function App() {
         {activeTab === 'profile' && (
           <ProfileView
             currentUser={currentUser}
-            onProfileUpdated={fetchUsers}
+            onProfileUpdated={refreshSession}
+            onRequestAuth={() => setAuthDialogOpen(true)}
           />
         )}
 
@@ -185,23 +208,31 @@ export function App() {
             loading={loading}
             error={error}
             latency={latency}
-            onRefresh={checkHealth}
+            onRefresh={refreshHealth}
             apiUrl={apiUrl}
           />
         )}
       </main>
 
+      <AuthDialog
+        open={authDialogOpen}
+        onClose={() => setAuthDialogOpen(false)}
+        onAuthenticated={handleAuthenticated}
+      />
+
       <footer className="footer">
         <div className="footer-content">
-          <p>© {new Date().getFullYear()} CodeArena. Unified Competitive Coding &amp; Real-Time Arena.</p>
+          <p>© {COPYRIGHT_YEAR} CodeArena. Unified Competitive Coding &amp; Real-Time Arena.</p>
           <div className="footer-links">
             <span className="footer-tag">Frontend: Vite + React 19</span>
             <span className="footer-separator">•</span>
-            <span className="footer-tag">Backend: Express + Node VM</span>
+            <span className="footer-tag">Backend: Express + TypeScript</span>
             <span className="footer-separator">•</span>
             <span className="footer-tag">Database: Prisma SQLite</span>
             <span className="footer-separator">•</span>
-            <span className="footer-tag">Sandboxed Evaluator</span>
+            <span className="footer-tag">Docker isolation: C++ / Python / Java</span>
+            <span className="footer-separator">•</span>
+            <span className="footer-tag">JavaScript / TypeScript is not sandboxed</span>
           </div>
         </div>
       </footer>

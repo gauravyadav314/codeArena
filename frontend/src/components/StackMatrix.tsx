@@ -1,39 +1,53 @@
 import React from 'react';
-import { Database, Code2, Globe, Cpu, Check, ArrowRight } from 'lucide-react';
+import { Database, Code2, Globe, Cpu, Check, AlertTriangle } from 'lucide-react';
+
+type StackItem = {
+  title: string;
+  badge: string;
+  icon: React.ReactNode;
+  desc: string;
+  detail: string;
+  status: string;
+  configured: boolean;
+};
 
 export const StackMatrix: React.FC = () => {
-  const stackItems = [
+  const stackItems: StackItem[] = [
     {
       title: 'Frontend Client',
-      badge: 'React 18 + Vite + TS',
+      badge: 'React 19 + Vite + TypeScript',
       icon: <Globe className="stack-icon text-cyan" size={20} />,
-      desc: 'Blazing fast Vite bundler, strict TypeScript type checking, and isolated environment variables.',
-      port: 'Port 5173',
-      verified: true,
+      desc: 'Same-origin /api requests are proxied by Vite during development. Account sessions use httpOnly cookies.',
+      detail: 'Port 5173',
+      status: 'Configured',
+      configured: true,
     },
     {
-      title: 'Backend API Service',
-      badge: 'Node.js + Express + TS',
+      title: 'Backend API & Auth',
+      badge: 'Node.js + Express + JWT',
       icon: <Cpu className="stack-icon text-indigo" size={20} />,
-      desc: 'CommonJS TypeScript build, centralized error handling, 404 router, and graceful shutdown handlers.',
-      port: 'Port 5001',
-      verified: true,
+      desc: 'Validated API routes use verified cookie identity for protected match, profile, and judge actions.',
+      detail: 'Port 5001',
+      status: 'Configured',
+      configured: true,
     },
     {
-      title: 'ORM & Data Layer',
-      badge: 'Prisma + PostgreSQL',
+      title: 'Data Store',
+      badge: 'Prisma + SQLite',
       icon: <Database className="stack-icon text-emerald" size={20} />,
-      desc: 'Prisma CLI 5.22 initialized with PostgreSQL datasource provider and validated schema.',
-      port: 'Schema Validated',
-      verified: true,
+      desc: 'SQLite schema and migrations are checked in. Generate the Prisma client and apply migrations before running locally.',
+      detail: 'Local SQLite database',
+      status: 'Setup required',
+      configured: false,
     },
     {
-      title: 'Future Arena Engine',
-      badge: 'Next Milestones',
+      title: 'Judge Runners',
+      badge: 'Docker: C++ / Python / Java',
       icon: <Code2 className="stack-icon text-amber" size={20} />,
-      desc: 'Scoped for subsequent milestones: Platform scraping, live Socket.IO rooms, and code runner judge.',
-      port: 'Planned',
-      verified: false,
+      desc: 'Docker-backed runners use network and resource limits. JavaScript/TypeScript run in host child processes and are not sandboxed.',
+      detail: 'Judge images required',
+      status: 'Runtime dependency',
+      configured: false,
     },
   ];
 
@@ -41,26 +55,19 @@ export const StackMatrix: React.FC = () => {
     <div className="card matrix-card">
       <div className="card-header">
         <div>
-          <h2 className="card-title">Architecture Foundation Matrix</h2>
-          <p className="card-subtitle">
-            Core stack elements initialized and verified for milestone v0.1.0
-          </p>
+          <h2 className="card-title">CodeArena Architecture</h2>
+          <p className="card-subtitle">Current implementation and the setup needed to run it</p>
         </div>
       </div>
 
       <div className="stack-grid">
-        {stackItems.map((item, idx) => (
-          <div key={idx} className={`stack-box ${item.verified ? 'verified' : 'planned'}`}>
+        {stackItems.map((item) => (
+          <div key={item.title} className={`stack-box ${item.configured ? 'verified' : 'planned'}`}>
             <div className="stack-box-top">
               <div className="stack-icon-wrapper">{item.icon}</div>
-              <span className={`status-tag ${item.verified ? 'tag-green' : 'tag-amber'}`}>
-                {item.verified ? (
-                  <>
-                    <Check size={12} /> Ready
-                  </>
-                ) : (
-                  'Next Up'
-                )}
+              <span className={`status-tag ${item.configured ? 'tag-green' : 'tag-amber'}`}>
+                {item.configured ? <Check size={12} /> : <AlertTriangle size={12} />}
+                {item.status}
               </span>
             </div>
 
@@ -69,8 +76,8 @@ export const StackMatrix: React.FC = () => {
             <p className="stack-item-desc">{item.desc}</p>
 
             <div className="stack-box-footer">
-              <span className="port-indicator">{item.port}</span>
-              {item.verified && <span className="verified-dot" title="Configuration verified" />}
+              <span className="port-indicator">{item.detail}</span>
+              {item.configured && <span className="verified-dot" title="Configured in this repository" />}
             </div>
           </div>
         ))}
@@ -78,16 +85,10 @@ export const StackMatrix: React.FC = () => {
 
       <div className="next-steps-banner">
         <div className="banner-content">
-          <span className="banner-badge">Scope Notice</span>
+          <span className="banner-badge">Security & Runtime Notes</span>
           <p>
-            Authentication, database entities, external coding-platform API sync, and Socket.IO
-            connections are intentionally deferred until subsequent milestones per project requirements.
+            Use the Docker runners for untrusted C++, Python, and Java submissions. The JavaScript/TypeScript runner has host filesystem and network access. Match updates currently use polling; the judge queue is process-local.
           </p>
-        </div>
-        <div className="banner-action">
-          <span className="banner-link">
-            Milestone 1 Complete <ArrowRight size={14} />
-          </span>
         </div>
       </div>
     </div>
