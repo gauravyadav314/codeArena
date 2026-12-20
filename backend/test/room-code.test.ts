@@ -28,15 +28,27 @@ function mockAvailableProblem(): void {
   vi.mocked(prisma.problem.findFirst).mockResolvedValue({ id: 'problem-1' } as never);
 }
 
+function createdMatch(data: Record<string, unknown>) {
+  return {
+    id: 'match-1',
+    ...data,
+    player1: { id: 'player-1', username: 'alice', name: null, avatarUrl: null, arenaRating: 1200, ratingTier: 'Novice' },
+    player2: null,
+    problem: {
+      id: 'problem-1', title: 'Two Sum', slug: 'two-sum', difficulty: 'Easy', category: 'Arrays',
+      description: 'Example problem', starterCode: 'function twoSum() {}', timeLimitMs: 2000,
+      memoryLimitMb: 256, acceptanceRate: 50, createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    },
+  };
+}
+
 describe('room code generation and duration validation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'player-1', username: 'alice' } as never);
     mockAvailableProblem();
-    vi.mocked(prisma.match.create).mockImplementation((async (args: { data: Record<string, unknown> }) => ({
-      id: 'match-1',
-      ...args.data,
-    })) as never);
+    vi.mocked(prisma.match.create).mockImplementation((async (args: { data: Record<string, unknown> }) =>
+      createdMatch(args.data)) as never);
   });
 
   it('generates a long code from an unambiguous alphabet and defaults the duration to 900 seconds', async () => {
@@ -76,10 +88,8 @@ describe('room code generation and duration validation', () => {
       .mockRejectedValueOnce(uniqueCodeError)
       .mockRejectedValueOnce(uniqueCodeError)
       .mockRejectedValueOnce(uniqueCodeError)
-      .mockImplementationOnce((async (args: { data: Record<string, unknown> }) => ({
-        id: 'match-1',
-        ...args.data,
-      })) as never);
+      .mockImplementationOnce((async (args: { data: Record<string, unknown> }) =>
+        createdMatch(args.data)) as never);
 
     const response = await request(app)
       .post('/api/matches/create')

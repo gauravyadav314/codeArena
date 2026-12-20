@@ -5,7 +5,9 @@ import { prisma } from '../config/prisma';
 import { evaluateSubmission, TestCase } from '../services/judge.service';
 import { JudgeQueueFullError, judgeQueue } from '../services/judge.queue';
 import { matchPlayerSelect } from '../services/public-user';
+import { publicProblemSelect, toPublicProblem, type PublicProblem } from '../services/public-problem';
 import { requireAuth } from '../middlewares/requireAuth';
+import { requireSandboxedLanguage } from '../middlewares/requireSandboxedLanguage';
 import { validateRequest } from '../middlewares/validateRequest';
 import {
   createMatchBodySchema,
@@ -26,6 +28,136 @@ class MatchNotActiveError extends Error {
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_RANDOM_LENGTH = 12;
 const ROOM_CODE_CREATE_ATTEMPTS = 5;
+
+type MatchPlayerResponse = {
+  id: string;
+  username: string;
+  name: string | null;
+  avatarUrl: string | null;
+  arenaRating: number;
+  ratingTier: string;
+};
+
+type PublicMatchSubmission = {
+  id: string;
+  matchId: string | null;
+  userId: string;
+  problemId: string;
+  language: string;
+  status: string;
+  passedCount: number;
+  totalCount: number;
+  runtimeMs: number;
+  submittedAt: Date;
+  user: Pick<MatchPlayerResponse, 'id' | 'username' | 'avatarUrl'>;
+};
+
+type PublicSubmissionSummary = Omit<PublicMatchSubmission, 'user'>;
+
+type PublicMatchRecord = {
+  id: string;
+  code: string;
+  player1Id: string;
+  player1: MatchPlayerResponse | null;
+  player2Id: string | null;
+  player2: MatchPlayerResponse | null;
+  problemId: string;
+  problem: PublicProblem;
+  status: string;
+  winnerId: string | null;
+  player1Score: number;
+  player2Score: number;
+  startedAt: Date | null;
+  endedAt: Date | null;
+  durationSeconds: number;
+  createdAt: Date;
+  submissions?: PublicMatchSubmission[];
+};
+
+const publicMatchSubmissionSelect = {
+  id: true,
+  matchId: true,
+  userId: true,
+  problemId: true,
+  language: true,
+  status: true,
+  passedCount: true,
+  totalCount: true,
+  runtimeMs: true,
+  submittedAt: true,
+  user: { select: { id: true, username: true, avatarUrl: true } },
+} as const;
+
+function toPublicMatchPlayer(player: MatchPlayerResponse | null): MatchPlayerResponse | null {
+  if (!player) return null;
+  return {
+    id: player.id,
+    username: player.username,
+    name: player.name,
+    avatarUrl: player.avatarUrl,
+    arenaRating: player.arenaRating,
+    ratingTier: player.ratingTier,
+  };
+}
+
+function toPublicMatchSubmission(submission: PublicMatchSubmission): PublicMatchSubmission {
+  return {
+    id: submission.id,
+    matchId: submission.matchId,
+    userId: submission.userId,
+    problemId: submission.problemId,
+    language: submission.language,
+    status: submission.status,
+    passedCount: submission.passedCount,
+    totalCount: submission.totalCount,
+    runtimeMs: submission.runtimeMs,
+    submittedAt: submission.submittedAt,
+    user: {
+      id: submission.user.id,
+      username: submission.user.username,
+      avatarUrl: submission.user.avatarUrl,
+    },
+  };
+}
+
+function toPublicSubmissionSummary(submission: PublicSubmissionSummary): PublicSubmissionSummary {
+  return {
+    id: submission.id,
+    matchId: submission.matchId,
+    userId: submission.userId,
+    problemId: submission.problemId,
+    language: submission.language,
+    status: submission.status,
+    passedCount: submission.passedCount,
+    totalCount: submission.totalCount,
+    runtimeMs: submission.runtimeMs,
+    submittedAt: submission.submittedAt,
+  };
+}
+
+function toPublicMatch(match: PublicMatchRecord) {
+  return {
+    id: match.id,
+    code: match.code,
+    player1Id: match.player1Id,
+    player1: toPublicMatchPlayer(match.player1),
+    player2Id: match.player2Id,
+    player2: toPublicMatchPlayer(match.player2),
+    problemId: match.problemId,
+    problem: toPublicProblem(match.problem),
+    status: match.status,
+    winnerId: match.winnerId,
+    player1Score: match.player1Score,
+    player2Score: match.player2Score,
+    startedAt: match.startedAt,
+    endedAt: match.endedAt,
+    durationSeconds: match.durationSeconds,
+    createdAt: match.createdAt,
+    ...(match.submissions
+      ? { submissions: match.submissions.map(toPublicMatchSubmission) }
+      : {}),
+  };
+}
 
 function generateRoomCode(): string {
   const bytes = randomBytes(ROOM_CODE_RANDOM_LENGTH);
@@ -86,11 +218,9 @@ router.get('/:code', validateRequest({ params: matchCodeParamsSchema, query: emp
       include: {
         player1: { select: matchPlayerSelect },
         player2: { select: matchPlayerSelect },
-        problem: true,
+        problem: { select: publicProblemSelect },
         submissions: {
-          include: {
-            user: { select: { id: true, username: true, avatarUrl: true } },
-          },
+          select: publicMatchSubmissionSelect,
           orderBy: { submittedAt: 'desc' },
         },
       },
@@ -101,9 +231,10 @@ router.get('/:code', validateRequest({ params: matchCodeParamsSchema, query: emp
       return;
     }
 
-    const responseMatch = match.status === 'COMPLETED'
-      ? match
-      : { ...match, submissions: [] };
+    const responseMatch = toPublicMatch({
+      ...match,
+      submissions: match.status === 'COMPLETED' ? match.submissions : [],
+    });
     res.status(200).json({ success: true, data: responseMatch });
   } catch (error) {
     next(error);
@@ -153,11 +284,12 @@ router.post('/create', validateRequest({ body: createMatchBodySchema, query: emp
           },
           include: {
             player1: { select: matchPlayerSelect },
-            problem: true,
+            player2: { select: matchPlayerSelect },
+            problem: { select: publicProblemSelect },
           },
         });
 
-        res.status(201).json({ success: true, message: 'Arena room created', data: match });
+        res.status(201).json({ success: true, message: 'Arena room created', data: toPublicMatch(match) });
         return;
       } catch (error) {
         if (!isCodeUniqueConflict(error)) throw error;
@@ -223,7 +355,7 @@ router.post('/:code/join', validateRequest({ params: matchCodeParamsSchema, body
       include: {
         player1: { select: matchPlayerSelect },
         player2: { select: matchPlayerSelect },
-        problem: true,
+        problem: { select: publicProblemSelect },
       },
     });
 
@@ -232,14 +364,14 @@ router.post('/:code/join', validateRequest({ params: matchCodeParamsSchema, body
       return;
     }
 
-    res.status(200).json({ success: true, message: 'Player joined match', data: updatedMatch });
+    res.status(200).json({ success: true, message: 'Player joined match', data: toPublicMatch(updatedMatch) });
   } catch (error) {
     next(error);
   }
 });
 
 // POST /api/matches/:code/submit - Submit code and evaluate test cases
-router.post('/:code/submit', validateRequest({ params: matchCodeParamsSchema, body: submitMatchBodySchema, query: emptyObjectSchema }), requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:code/submit', validateRequest({ params: matchCodeParamsSchema, body: submitMatchBodySchema, query: emptyObjectSchema }), requireAuth, requireSandboxedLanguage, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { code } = req.params;
     const { codeContent, language = 'javascript' } = req.body;
@@ -352,8 +484,8 @@ router.post('/:code/submit', validateRequest({ params: matchCodeParamsSchema, bo
     res.status(200).json({
       success: true,
       verdict,
-      submission: result.submission,
-      match: result.match,
+      submission: toPublicSubmissionSummary(result.submission),
+      match: toPublicMatch(result.match),
     });
   } catch (error) {
     if (error instanceof MatchNotActiveError) {

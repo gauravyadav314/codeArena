@@ -18,8 +18,8 @@ export const createApp = (): Application => {
     })
   );
   app.use(cookieParser());
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '256kb' }));
+  app.use(express.urlencoded({ extended: true, limit: '64kb' }));
 
   // Root health check & API router
   app.use('/health', healthRoutes);

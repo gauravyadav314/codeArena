@@ -14,7 +14,9 @@ export const errorHandler = (
   next: NextFunction
 ): void => {
   const statusCode = err.status || err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const message = statusCode >= 500 && env.NODE_ENV === 'production'
+    ? 'Internal Server Error'
+    : err.message || 'Internal Server Error';
 
   res.status(statusCode).json({
     error: {

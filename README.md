@@ -2,6 +2,8 @@
 
 CodeArena is a competitive-programming practice app with problem judging, user profiles, and timed 1v1 rooms. The backend is an Express/TypeScript API backed by Prisma and SQLite for the checked-in schema; the frontend is a React/Vite app.
 
+> **Security:** Authentication protects state-changing endpoints, but the JavaScript/TypeScript runner is a child process, not a sandbox. Do not expose it to untrusted submissions; see the judge isolation limits below.
+
 ## Repository layout
 
 ```text
@@ -109,6 +111,7 @@ The C++, Python, and Java integration tests require their Docker images. The Jav
 | `CLIENT_ORIGIN` | `http://localhost:5173` | CORS origin; credentialed requests are enabled |
 | `DATABASE_URL` | `file:./dev.db` | Prisma SQLite connection for the checked-in schema |
 | `JWT_SECRET` | Set a long random value | JWT signing secret; required in production |
+| `ALLOW_UNSANDBOXED_JS` | `true` in the local example | Enables the unsandboxed JavaScript/TypeScript runner only outside production; production always disables it |
 | `CODEARENA_CPP_IMAGE` | `codearena-cpp:latest` | C++ judge image tag |
 | `CODEARENA_PYTHON_IMAGE` | `codearena-python:latest` | Python judge image tag |
 | `CODEARENA_JAVA_IMAGE` | `codearena-java:latest` | Java judge image tag |
@@ -126,7 +129,7 @@ Generate a production JWT secret with, for example, `node -e "console.log(requir
 
 Registration and login use bcrypt password hashes and issue the `codearena_token` JWT in an httpOnly cookie scoped to `/api`. Cookies are `Secure` in production; the API uses credentialed CORS. The frontend supports account registration, login, logout, and session restoration through `/api/auth/me`. Protected match creation/join/submission, profile synchronization, and problem-run routes identify the user from the verified cookie, not from a username in the request body.
 
-The API validates request bodies, queries, and route parameters with Zod. Invalid input returns HTTP `400` with field errors. Judge queue saturation returns HTTP `429` and a `Retry-After` hint.
+The API validates request bodies, queries, and route parameters with Zod. Invalid input returns HTTP `400` with field errors. Judge queue saturation returns HTTP `429` and a `Retry-After` hint. In production, JavaScript and TypeScript submissions are rejected with HTTP `503` because their child-process runner is not isolated; only enable that runner in trusted local development.
 
 | Method | Endpoint | Authentication | Purpose |
 |---|---|---:|---|
@@ -139,10 +142,10 @@ The API validates request bodies, queries, and route parameters with Zod. Invali
 | `GET` | `/api/users/:username` | No | User profile and visible submission history |
 | `POST` | `/api/users/sync-profile` | Yes | Update profile handles and ratings |
 | `GET` | `/api/problems` | No | List/filter problems |
-| `GET` | `/api/problems/:slug` | No | Problem details and visible submissions |
+| `GET` | `/api/problems/:slug` | No | Public problem details and starter code; test-case payloads are excluded |
 | `POST` | `/api/problems/:slug/run` | Yes | Run code against problem tests |
 | `GET` | `/api/matches` | No | List rooms |
-| `GET` | `/api/matches/:code` | No | Match details; submissions are hidden until completion |
+| `GET` | `/api/matches/:code` | No | Match details and completed submission summaries (never source code) |
 | `POST` | `/api/matches/create` | Yes | Create a waiting room |
 | `POST` | `/api/matches/:code/join` | Yes | Join a waiting room as the authenticated user |
 | `POST` | `/api/matches/:code/submit` | Yes | Submit code as a match participant |
@@ -169,5 +172,6 @@ The judge queue is process-local FIFO: up to four active jobs and 50 waiting job
 
 - Seed data contains sample problems in Trees and Graphs as well as arrays/string categories.
 - Match join and accepted-match completion use conditional database updates so a waiting room is claimed once and only the first accepted submission can award winner stats.
-- Match submissions are omitted from match, profile, and problem views while their match is active; completed-match submissions are visible.
+- Active-match submissions are omitted from match and profile views. Public profiles expose practice and completed-match submission summaries, without source code; problem details do not return submissions or test-case payloads.
+- The schema currently stores one test-case set, and judge verdicts include per-case inputs and expected values. Add a public/hidden test split before using this judge for contests where test data must remain secret.
 - Optional SSE match events are not implemented; the UI refreshes/polls for match updates.

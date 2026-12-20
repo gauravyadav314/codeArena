@@ -39,8 +39,20 @@ router.get('/:username', validateRequest({ params: usernameParamsSchema, query: 
               { match: { is: { status: 'COMPLETED' } } },
             ],
           },
-          include: {
-            problem: true,
+          select: {
+            id: true,
+            matchId: true,
+            userId: true,
+            problemId: true,
+            language: true,
+            status: true,
+            passedCount: true,
+            totalCount: true,
+            runtimeMs: true,
+            submittedAt: true,
+            problem: {
+              select: { id: true, title: true, slug: true, difficulty: true, category: true },
+            },
           },
           orderBy: { submittedAt: 'desc' },
           take: 10,

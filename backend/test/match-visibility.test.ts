@@ -53,6 +53,8 @@ describe('match submission visibility', () => {
     const response = await request(app).get('/api/matches/ROOM-12345678');
 
     expect(response.status).toBe(200);
-    expect(response.body.data.submissions).toEqual([submission]);
+    expect(response.body.data.submissions).toHaveLength(1);
+    expect(response.body.data.submissions[0]).not.toHaveProperty('code');
+    expect(JSON.stringify(response.body)).not.toContain(submission.code);
   });
 });

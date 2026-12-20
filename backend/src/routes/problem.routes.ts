@@ -3,7 +3,9 @@ import { prisma } from '../config/prisma';
 import { evaluateSubmission, TestCase } from '../services/judge.service';
 import { JudgeQueueFullError, judgeQueue } from '../services/judge.queue';
 import { requireAuth } from '../middlewares/requireAuth';
+import { requireSandboxedLanguage } from '../middlewares/requireSandboxedLanguage';
 import { validateRequest } from '../middlewares/validateRequest';
+import { publicProblemSelect, toPublicProblem } from '../services/public-problem';
 import {
   emptyObjectSchema,
   problemListQuerySchema,
@@ -57,29 +59,13 @@ router.get('/', validateRequest({ query: problemListQuerySchema }), async (_req:
   }
 });
 
-// GET /api/problems/:slug - Detailed problem with starter code & test cases
+// GET /api/problems/:slug - Public problem details; hidden tests remain server-side.
 router.get('/:slug', validateRequest({ params: problemSlugParamsSchema, query: emptyObjectSchema }), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { slug } = req.params;
     const problem = await prisma.problem.findUnique({
       where: { slug },
-      include: {
-        submissions: {
-          where: {
-            OR: [
-              { matchId: null },
-              { match: { is: { status: 'COMPLETED' } } },
-            ],
-          },
-          take: 5,
-          orderBy: { submittedAt: 'desc' },
-          include: {
-            user: {
-              select: { username: true, arenaRating: true, avatarUrl: true },
-            },
-          },
-        },
-      },
+      select: publicProblemSelect,
     });
 
     if (!problem) {
@@ -87,14 +73,14 @@ router.get('/:slug', validateRequest({ params: problemSlugParamsSchema, query: e
       return;
     }
 
-    res.status(200).json({ success: true, data: problem });
+    res.status(200).json({ success: true, data: toPublicProblem(problem) });
   } catch (error) {
     next(error);
   }
 });
 
 // POST /api/problems/:slug/run - Run code against problem test cases
-router.post('/:slug/run', validateRequest({ params: problemSlugParamsSchema, body: runProblemBodySchema, query: emptyObjectSchema }), requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:slug/run', validateRequest({ params: problemSlugParamsSchema, body: runProblemBodySchema, query: emptyObjectSchema }), requireAuth, requireSandboxedLanguage, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { slug } = req.params;
     const { code, language = 'javascript' } = req.body;

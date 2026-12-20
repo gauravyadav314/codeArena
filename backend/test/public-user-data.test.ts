@@ -81,6 +81,8 @@ describe('public user data selection', () => {
     expect(selection).not.toHaveProperty('passwordHash');
     expect(selection.profile).toBe(true);
     expect(selection.submissions).toBeDefined();
+    expect(selection.submissions.select).not.toHaveProperty('code');
+    expect(selection.submissions.select.problem.select).not.toHaveProperty('testCases');
   });
 
   it('uses the safe field allowlist for profile sync responses', async () => {

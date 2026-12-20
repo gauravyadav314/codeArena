@@ -45,7 +45,6 @@ export interface Problem {
   category: string;
   description: string;
   starterCode: string;
-  testCases: string;
   timeLimitMs: number;
   memoryLimitMb: number;
   acceptanceRate: number;
