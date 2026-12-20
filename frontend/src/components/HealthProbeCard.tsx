@@ -6,6 +6,7 @@ export interface HealthResponse {
   timestamp: string;
   uptime: number;
   environment: string;
+  storage?: string;
 }
 
 interface HealthProbeCardProps {
@@ -108,7 +109,7 @@ export const HealthProbeCard: React.FC<HealthProbeCardProps> = ({
               <div className="metric-value mono" id="health-env-value">
                 {healthData.environment}
               </div>
-              <span className="metric-sub">NODE_ENV</span>
+              <span className="metric-sub">{healthData.environment === 'prototype' ? 'API mode' : 'NODE_ENV'}</span>
             </div>
 
             <div className="metric-box">

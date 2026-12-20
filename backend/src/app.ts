@@ -2,7 +2,7 @@ import express, { Application } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env';
-import { apiRouter } from './routes';
+import { prototypeApiRouter } from './prototype/routes';
 import { healthRoutes } from './routes/health.routes';
 import { notFoundHandler } from './middlewares/notFoundHandler';
 import { errorHandler } from './middlewares/errorHandler';
@@ -23,7 +23,21 @@ export const createApp = (): Application => {
 
   // Root health check & API router
   app.use('/health', healthRoutes);
-  app.use('/api', apiRouter);
+  if (env.PROTOTYPE_MODE) {
+    app.use('/api', prototypeApiRouter);
+  } else {
+    // Load the regular routers only on a database-backed API request. Keeping
+    // this asynchronous also lets Vitest mock Prisma while the prototype starts
+    // without a generated Prisma client.
+    app.use('/api', async (req, res, next) => {
+      try {
+        const { apiRouter } = await import('./routes');
+        apiRouter(req, res, next);
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
 
   // 404 Not Found Middleware
   app.use(notFoundHandler);

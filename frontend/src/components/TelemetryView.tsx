@@ -20,6 +20,8 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
   onRefresh,
   apiUrl,
 }) => {
+  const prototypeMode = healthData?.environment === 'prototype';
+
   return (
     <div className="telemetry-view-container">
       {/* Telemetry Header */}
@@ -30,7 +32,9 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
         </div>
         <h1>System Architecture &amp; Live Probes</h1>
         <p>
-          The health probe reports API reachability and process uptime. It does not currently run a database connectivity check or stream real-time events.
+          {prototypeMode
+            ? 'The API is using the Prisma-free in-memory prototype. Accounts, ratings, rooms, and submissions reset when the backend restarts.'
+            : 'The health probe reports API reachability and process uptime. It does not currently run a database connectivity check or stream real-time events.'}
         </p>
 
         <div className="telemetry-stat-pills">
@@ -46,8 +50,8 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
           </div>
           <div className="summary-pill">
             <Database size={16} className="text-amber" />
-            <span className="summary-val">Prisma 5.22</span>
-            <span className="summary-lbl">SQLite Engine</span>
+            <span className="summary-val">{prototypeMode ? 'In-memory' : 'Prisma 5.22'}</span>
+            <span className="summary-lbl">{prototypeMode ? 'Prototype data' : 'SQLite Engine'}</span>
           </div>
         </div>
       </div>
@@ -66,7 +70,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
 
       {/* Architectural Verification Section */}
       <section className="matrix-section">
-        <StackMatrix />
+        <StackMatrix prototypeMode={prototypeMode} />
       </section>
     </div>
   );
