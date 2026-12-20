@@ -48,22 +48,16 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-// GET /api/problems/:slug - Detailed problem with starter code & test cases
+// GET /api/problems/:slug - Public problem details (test cases are private)
 router.get('/:slug', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { slug } = req.params;
     const problem = await prisma.problem.findUnique({
       where: { slug },
-      include: {
-        submissions: {
-          take: 5,
-          orderBy: { submittedAt: 'desc' },
-          include: {
-            user: {
-              select: { username: true, arenaRating: true, avatarUrl: true },
-            },
-          },
-        },
+      select: {
+        id: true, title: true, slug: true, difficulty: true, category: true,
+        description: true, starterCode: true, timeLimitMs: true,
+        memoryLimitMb: true, acceptanceRate: true, createdAt: true,
       },
     });
 

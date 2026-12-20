@@ -1,5 +1,11 @@
 # CodeArena ⚔️
 
+> **Security notice:** This repository is not production-ready. Until authenticated
+> mutations and an isolated judge are implemented, problem runs, match creation,
+> joining and submissions, and profile updates return HTTP 503. Public responses
+> omit test cases, email addresses and submission source code. The existing judge
+> is not a secure sandbox and must not be exposed to untrusted submissions.
+
 A real-time competitive programming platform and 1v1 battle arena. CodeArena combines aggregate competitive ratings (LeetCode, Codeforces, CodeChef), instant head-to-head live duel matchmaking, sandboxed code execution, and interactive telemetrics.
 
 ---

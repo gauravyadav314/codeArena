@@ -8,7 +8,10 @@ const router = Router();
 router.get('/', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const users = await prisma.user.findMany({
-      include: {
+      select: {
+        id: true, username: true, name: true, avatarUrl: true, bio: true,
+        arenaRating: true, ratingTier: true, wins: true, losses: true,
+        draws: true, streak: true, createdAt: true, updatedAt: true,
         profile: true,
       },
       orderBy: {
@@ -28,11 +31,17 @@ router.get('/:username', async (req: Request, res: Response, next: NextFunction)
     const { username } = req.params;
     const user = await prisma.user.findUnique({
       where: { username },
-      include: {
+      select: {
+        id: true, username: true, name: true, avatarUrl: true, bio: true,
+        arenaRating: true, ratingTier: true, wins: true, losses: true,
+        draws: true, streak: true, createdAt: true, updatedAt: true,
         profile: true,
         submissions: {
-          include: {
-            problem: true,
+          select: {
+            id: true, matchId: true, userId: true, problemId: true, language: true,
+            status: true, passedCount: true, totalCount: true, runtimeMs: true,
+            submittedAt: true,
+            problem: { select: { id: true, title: true, slug: true, difficulty: true, category: true } },
           },
           orderBy: { submittedAt: 'desc' },
           take: 10,
