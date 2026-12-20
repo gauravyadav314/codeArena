@@ -1,6 +1,6 @@
 # CodeArena
 
-CodeArena is a competitive-programming practice app with problem judging, user profiles, and timed 1v1 rooms. The backend is an Express/TypeScript API backed by Prisma and SQLite for the checked-in schema; the frontend is a React/Vite app.
+CodeArena is a competitive-programming practice app with problem judging, user profiles, and timed 1v1 rooms. The backend is an Express/TypeScript API with a Prisma/SQLite database-backed mode and a Prisma-free in-memory prototype mode; the frontend is a React/Vite app.
 
 > **Security:** Authentication protects state-changing endpoints, but the JavaScript/TypeScript runner is a child process, not a sandbox. Do not expose it to untrusted submissions; see the judge isolation limits below.
 
@@ -20,6 +20,7 @@ CodeArena is a competitive-programming practice app with problem judging, user p
 │   │   │   └── prisma.ts          # Prisma Client instance
 │   │   ├── middlewares/           # Authentication, validation, errors, and 404 handling
 │   │   ├── routes/                # Auth, health, match, problem, and user endpoints
+│   │   ├── prototype/              # Seeded Prisma-free prototype API state and routes
 │   │   ├── services/
 │   │   │   ├── judge.service.ts   # Language runners, Docker execution, comparison
 │   │   │   ├── judge.queue.ts     # Process-local FIFO judge queue
@@ -50,7 +51,29 @@ Java judging requires `javac` and `java` in the `codearena-java` image. Java and
 
 ## Local setup
 
-### 1. Backend and database
+### Quick start: working prototype
+
+For a fresh clone, start the API without Prisma, native engine downloads, a database, or Docker:
+
+```bash
+cd backend
+npm ci
+npm run dev
+```
+
+In another terminal, start Vite:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` to the backend at `http://127.0.0.1:5001`. Sign in with username `demo` and password `demo1234`, or create an account. The prototype includes sample leaderboard users, four problems, cookie-backed authentication, ratings, room creation/joining, and JavaScript/TypeScript judging. Data is held in memory and resets when the API restarts. C++/Python/Java judging still requires the Docker images described below. Read [`backend/PROTOTYPE.md`](backend/PROTOTYPE.md) for feature and security limits.
+
+### Database-backed backend
+
+To run the Prisma/SQLite implementation instead, copy the backend example environment file, generate the Prisma client, apply migrations, seed the database, then use the database-mode dev script:
 
 ```bash
 cd backend
@@ -59,12 +82,12 @@ cp .env.example .env
 npx prisma generate
 npx prisma migrate deploy
 npx prisma db seed
-npm run dev
+npm run dev:database
 ```
 
 The API listens on `http://localhost:5001` by default. The Prisma schema currently uses SQLite, and the example database URL is `file:./dev.db` (relative to `backend/prisma/schema.prisma`). Changing to PostgreSQL requires changing the Prisma datasource and generating/applying migrations for that provider; a PostgreSQL URL alone is not sufficient.
 
-### 2. Build the judge images
+### Build the judge images
 
 Run these commands from the `backend` directory. The image tags must match the backend defaults or the corresponding image environment variables below.
 
@@ -112,6 +135,7 @@ The C++, Python, and Java integration tests require their Docker images. The Jav
 | `DATABASE_URL` | `file:./dev.db` | Prisma SQLite connection for the checked-in schema |
 | `JWT_SECRET` | Set a long random value | JWT signing secret; required in production |
 | `ALLOW_UNSANDBOXED_JS` | `true` in the local example | Enables the unsandboxed JavaScript/TypeScript runner only outside production; production always disables it |
+| `CODEARENA_PROTOTYPE` | `false` in `.env.example`; `npm run dev` selects prototype mode | Uses the in-memory Prisma-free API. `npm run dev:database` selects Prisma-backed routes instead |
 | `CODEARENA_CPP_IMAGE` | `codearena-cpp:latest` | C++ judge image tag |
 | `CODEARENA_PYTHON_IMAGE` | `codearena-python:latest` | Python judge image tag |
 | `CODEARENA_JAVA_IMAGE` | `codearena-java:latest` | Java judge image tag |

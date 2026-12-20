@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/server.js",
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch src/prototype-server.ts",
+    "dev:database": "tsx watch src/server.ts",
     "lint": "oxlint src test tests",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -11,7 +11,11 @@ type StackItem = {
   configured: boolean;
 };
 
-export const StackMatrix: React.FC = () => {
+interface StackMatrixProps {
+  prototypeMode?: boolean;
+}
+
+export const StackMatrix: React.FC<StackMatrixProps> = ({ prototypeMode = false }) => {
   const stackItems: StackItem[] = [
     {
       title: 'Frontend Client',
@@ -33,12 +37,14 @@ export const StackMatrix: React.FC = () => {
     },
     {
       title: 'Data Store',
-      badge: 'Prisma + SQLite',
+      badge: prototypeMode ? 'In-memory prototype' : 'Prisma + SQLite',
       icon: <Database className="stack-icon text-emerald" size={20} />,
-      desc: 'SQLite schema and migrations are checked in. Generate the Prisma client and apply migrations before running locally.',
-      detail: 'Local SQLite database',
-      status: 'Setup required',
-      configured: false,
+      desc: prototypeMode
+        ? 'Seeded users, rooms, profile ratings, and submissions are held in API process memory and reset when it restarts.'
+        : 'SQLite schema and migrations are checked in. Generate the Prisma client and apply migrations before running locally.',
+      detail: prototypeMode ? 'Process memory (temporary)' : 'Local SQLite database',
+      status: prototypeMode ? 'Prototype active' : 'Setup required',
+      configured: prototypeMode,
     },
     {
       title: 'Judge Runners',
